@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: webintentos-demo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NODE_ENV
+        value: production
+      - key: WEBINTENT_DATA_DIR
+        value: /tmp/webintent-data

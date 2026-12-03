@@ -16,6 +16,18 @@ This repository is a local demonstration backed by a JSON file, seeded data, and
 
 The audit chain detects changes to its entries and links. It is tamper-evident within the local demo store, not an immutable or independently notarized ledger.
 
+## Public Demo Deployment
+
+The repository includes a Render Blueprint in [`render.yaml`](./render.yaml). To deploy the interactive full-stack demo:
+
+1. Open [Render's Blueprint dashboard](https://dashboard.render.com/blueprint/new?repo=https%3A%2F%2Fgithub.com%2FAyushSahu-OpenSrc%2FWebIntentOS) and sign in.
+2. Connect `AyushSahu-OpenSrc/WebIntentOS`, keep the `main` branch and `render.yaml` Blueprint path, and review the service configuration.
+3. Choose **Deploy Blueprint**. After its deploy is live, open the generated `*.onrender.com` service URL; Render checks `/api/health`.
+
+The Blueprint uses Render's free web-service plan. Free services can sleep when idle, so the first visit may take a little time to wake up. Its JSON demo store is deliberately placed in ephemeral `/tmp` storage and can reset after a restart or redeploy. Do not put real customer, payment, or secret data in this demo. For durable production service, replace the JSON store with a transactional database and an authenticated identity system before enabling real operations.
+
+Every push to `main` also runs the GitHub Actions workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), which runs the tests and production build.
+
 ## Running Locally
 
 ```bash
@@ -47,3 +59,7 @@ npm start
 5. **Cryptographic Audit & Time-Travel Undo**: Open `Audit & Replay` (or run `Verify Audit Chain`) → verify the SHA-256 chain, expand state diffs, and test Snapshot Rollback.
 
 `npm start` serves the production frontend only after `npm run build` has created `dist/`. During development, use `npm run dev` so the Vite frontend and API are both running.
+
+## Project Submission
+
+Submit the live Render service URL together with the [GitHub repository](https://github.com/AyushSahu-OpenSrc/WebIntentOS) using the [project submission form](https://snh.hiringspectov.com/submission/). Include the demo walkthrough above so reviewers can quickly exercise clarification, RBAC, recovery, reporting, and audit verification.
