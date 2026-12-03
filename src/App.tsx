@@ -373,7 +373,7 @@ export function App() {
         : undefined;
     if (snap) setLastSnapshotId(snap);
 
-    await apiClient.recordAudit(actorRole, {
+    const auditResult = await apiClient.recordAudit(actorRole, {
       intentText: `Manual UI action: ${action} on ${paymentId}`,
       actionType: 'manual_action',
       summary: `Executed manual ${action} on ${paymentId} via Payments Forensics panel.`,
@@ -384,6 +384,16 @@ export function App() {
       replayable: false,
       snapshotId: snap,
     });
+
+    if (!auditResult.ok) {
+      const message = `Action "${action}" succeeded, but its audit record could not be saved: ${
+        auditResult.error?.message ?? 'audit service unavailable'
+      }`;
+      setPaymentActionFeedback({ type: 'error', message });
+      showToast('error', message);
+      await fetchWorkspace(actorRole);
+      return;
+    }
 
     const okMsg = `Successfully executed "${action}" on ${paymentId}.`;
     setPaymentActionFeedback({ type: 'ok', message: okMsg });
@@ -404,7 +414,32 @@ export function App() {
         return;
       }
       setActiveReport(res.data.report);
+      const audit = await apiClient.recordAudit(actorRole, {
+        intentText: `Manual UI action: generate ${period} report`,
+        actionType: 'manual_action',
+        summary: `Generated a ${period} financial report from the Payments Ledger view.`,
+        status: 'success',
+        permissionsChecked: ['reports:generate'],
+        stateDiff: {
+          before: { reportPeriod: uiStateRef.current.reportPeriod },
+          after: {
+            reportId: res.data.report.id,
+            reportPeriod: res.data.report.period,
+            transactionCount: res.data.report.transactionCount,
+          },
+        },
+        durationMs: 0,
+        replayable: false,
+      });
       await fetchWorkspace(actorRole);
+      if (!audit.ok) {
+        const message = `Report generated, but its audit record could not be saved: ${
+          audit.error?.message ?? 'audit service unavailable'
+        }`;
+        setExportError(message);
+        showToast('error', message);
+        return;
+      }
       showToast('ok', `Compiled report for ${res.data.report.periodLabel}.`);
     } finally {
       setIsGeneratingReport(false);
@@ -419,6 +454,28 @@ export function App() {
       setExportError(msg);
       showToast('error', msg);
       await fetchWorkspace(actorRole);
+      return;
+    }
+    const audit = await apiClient.recordAudit(actorRole, {
+      intentText: `Manual UI action: export ${uiState.reportPeriod} report as ${format.toUpperCase()}`,
+      actionType: 'manual_action',
+      summary: `Exported the ${uiState.reportPeriod} financial report as ${format.toUpperCase()}.`,
+      status: 'success',
+      permissionsChecked: ['reports:export'],
+      stateDiff: {
+        before: { reportPeriod: uiState.reportPeriod },
+        after: { exportedFormat: format },
+      },
+      durationMs: 0,
+      replayable: false,
+    });
+    await fetchWorkspace(actorRole);
+    if (!audit.ok) {
+      const msg = `Report downloaded, but its audit record could not be saved: ${
+        audit.error?.message ?? 'audit service unavailable'
+      }`;
+      setExportError(msg);
+      showToast('error', msg);
       return;
     }
     showToast('ok', `Downloaded verified ${format.toUpperCase()} report.`);

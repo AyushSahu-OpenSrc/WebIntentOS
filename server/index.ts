@@ -1,7 +1,7 @@
-import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { formatINR } from '../shared/format.ts';
 import { buildWorkflowPlan, interpretIntent } from '../shared/intentCompiler.ts';
 import { ACTORS, hasPermission } from '../shared/rbac.ts';
@@ -15,11 +15,10 @@ import type {
 } from '../shared/types.ts';
 import { WorkspaceStore } from './store.ts';
 
-const app = express();
-const store = new WorkspaceStore();
+export const app = express();
+export const store = new WorkspaceStore();
 const PORT = Number(process.env.PORT ?? 3001);
 
-app.use(cors());
 app.use(express.json({ limit: '32kb' }));
 
 const REPORT_PERIODS: ReportPeriod[] = ['last_month', 'this_month', 'last_7_days', 'all_time'];
@@ -27,6 +26,19 @@ const APP_VIEWS = ['overview', 'catalog', 'payments', 'reports', 'audit'] as con
 const PRODUCT_CATEGORIES = ['Compute', 'Networking', 'Security', 'Analytics', 'Storage'] as const;
 const PAYMENT_STATUSES = ['succeeded', 'failed', 'refunded', 'flagged'] as const;
 const CHAOS_MODES: ChaosMode[] = ['none', 'transient_503', 'persistent_500', 'verification_drift'];
+const PERMISSIONS: Permission[] = [
+  'catalog:read',
+  'catalog:compare',
+  'payments:read',
+  'payments:diagnose',
+  'payments:flag',
+  'payments:retry',
+  'payments:refund',
+  'reports:generate',
+  'reports:export',
+  'audit:read',
+  'system:rollback',
+];
 
 function isReportPeriod(value: unknown): value is ReportPeriod {
   return typeof value === 'string' && REPORT_PERIODS.some((period) => period === value);
@@ -46,8 +58,10 @@ function isUIStateContext(value: unknown): value is UIStateContext {
   return (
     APP_VIEWS.some((view) => view === context.activeView) &&
     Array.isArray(context.selectedProductIds) &&
+    context.selectedProductIds.length <= 4 &&
     context.selectedProductIds.every((id) => typeof id === 'string') &&
     Array.isArray(context.comparedProductIds) &&
+    context.comparedProductIds.length <= 4 &&
     context.comparedProductIds.every((id) => typeof id === 'string') &&
     (context.catalogCategoryFilter === 'all' ||
       PRODUCT_CATEGORIES.some((category) => category === context.catalogCategoryFilter)) &&
@@ -131,6 +145,19 @@ app.post('/api/intent/plan', (req, res) => {
   }
   const role = getActorRole(req);
   const state = store.getState();
+  const knownProductIds = new Set(state.products.map((product) => product.id));
+  const knownPaymentIds = new Set(state.payments.map((payment) => payment.id));
+  if (
+    !uiContext.selectedProductIds.every((id) => knownProductIds.has(id)) ||
+    !uiContext.comparedProductIds.every((id) => knownProductIds.has(id)) ||
+    (uiContext.activePaymentId !== null && !knownPaymentIds.has(uiContext.activePaymentId))
+  ) {
+    res.status(400).json({
+      error: 'INVALID_UI_CONTEXT',
+      message: 'The current application state contains unknown product or payment IDs.',
+    });
+    return;
+  }
   const parsed = interpretIntent(input, state.products, state.payments, uiContext);
   const plan = buildWorkflowPlan(parsed, role, uiContext);
   res.json(plan);
@@ -429,7 +456,45 @@ app.get(
 
 app.post('/api/audit/record', (req, res) => {
   const role = getActorRole(req);
-  const body = req.body as {
+  const body: unknown = req.body;
+  const actionTypes = [
+    'intent_workflow',
+    'permission_denied',
+    'failure_recovery',
+    'manual_action',
+    'rollback',
+  ] as const;
+  const statuses = ['success', 'blocked', 'recovered', 'rolled_back', 'failed'] as const;
+  const record =
+    typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : undefined;
+  if (
+    !record ||
+    typeof record.intentText !== 'string' ||
+    record.intentText.length > 500 ||
+    !actionTypes.some((type) => type === record.actionType) ||
+    typeof record.summary !== 'string' ||
+    record.summary.length > 2000 ||
+    !statuses.some((status) => status === record.status) ||
+    !isStringArray(record.permissionsChecked) ||
+    !record.permissionsChecked.every((permission) =>
+      PERMISSIONS.some((allowedPermission) => allowedPermission === permission)
+    ) ||
+    typeof record.stateDiff !== 'object' ||
+    record.stateDiff === null ||
+    typeof record.durationMs !== 'number' ||
+    !Number.isFinite(record.durationMs) ||
+    record.durationMs < 0 ||
+    typeof record.replayable !== 'boolean' ||
+    (record.workflowId !== undefined && typeof record.workflowId !== 'string') ||
+    (record.snapshotId !== undefined && typeof record.snapshotId !== 'string')
+  ) {
+    res.status(400).json({
+      error: 'INVALID_AUDIT_ENTRY',
+      message: 'Audit entry is missing required fields or contains invalid values.',
+    });
+    return;
+  }
+  const auditEntry = record as {
     workflowId?: string;
     intentText: string;
     actionType: 'intent_workflow' | 'permission_denied' | 'failure_recovery' | 'manual_action' | 'rollback';
@@ -443,7 +508,7 @@ app.post('/api/audit/record', (req, res) => {
   };
   const entry = store.appendAudit({
     actorRole: role,
-    ...body,
+    ...auditEntry,
   });
   res.json({ entry, auditChainValid: store.verifyAuditChain().valid });
 });
@@ -485,6 +550,30 @@ app.post('/api/reset', (_req, res) => {
   res.json({ ok: true, workspace: store.getState() });
 });
 
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API_ROUTE_NOT_FOUND', message: 'API route not found.' });
+});
+
+app.use(
+  (error: Error & { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    const status = error.status === 400 ? 400 : 500;
+    if (status === 500) {
+      console.error('Unhandled API error:', error);
+    }
+    res.status(status).json({
+      error: status === 400 ? 'INVALID_REQUEST_BODY' : 'INTERNAL_SERVER_ERROR',
+      message:
+        status === 400
+          ? 'Request body must be valid JSON and within the supported size limit.'
+          : 'The server could not complete the request.',
+    });
+  }
+);
+
 // Serve built production frontend when dist/ exists
 const distDir = path.resolve(process.cwd(), 'dist');
 if (fs.existsSync(distDir)) {
@@ -494,6 +583,8 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`WebIntentOS API server running on http://localhost:${PORT}`);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`WebIntentOS API server running on port ${PORT}`);
+  });
+}

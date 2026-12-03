@@ -138,6 +138,7 @@ export function TopControlBar({
             <div className="flex flex-col">
               <select
                 aria-label="Active RBAC Actor Role"
+                title="Demo-only role selector. This is not authentication."
                 value={actorRole}
                 onChange={(e) => onChangeRole(e.target.value as RoleId)}
                 className="cursor-pointer bg-transparent text-xs font-semibold text-slate-900 outline-none dark:text-slate-100"
@@ -152,6 +153,9 @@ export function TopControlBar({
                   </option>
                 ))}
               </select>
+              <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                Demo role · no real sign-in
+              </span>
               <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 {actor.permissions.length} perms • Cap {formatINR(actor.maxRefundAmount)}
               </span>

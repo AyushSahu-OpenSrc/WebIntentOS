@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import { after, test } from 'node:test';
 import { SEED_PAYMENTS, SEED_PRODUCTS } from '../server/seed.ts';
 import { computeAuditHash, WorkspaceStore } from '../server/store.ts';
 import { buildWorkflowPlan, interpretIntent } from '../shared/intentCompiler.ts';
 import type { UIStateContext } from '../shared/types.ts';
+
+const apiDataDirectory = mkdtempSync(join(tmpdir(), 'webintent-api-'));
+process.env.WEBINTENT_DATA_DIR = apiDataDirectory;
+const { app, store: apiStore } = await import('../server/index.ts');
+delete process.env.WEBINTENT_DATA_DIR;
+after(() => rmSync(apiDataDirectory, { recursive: true, force: true }));
 
 function defaultUI(overrides: Partial<UIStateContext> = {}): UIStateContext {
   return {
@@ -195,4 +202,99 @@ test('WorkspaceStore upgrades legacy audit hashes without dropping audit history
   } finally {
     rmSync(dataDirectory, { recursive: true, force: true });
   }
+});
+
+test('WorkspaceStore refuses to silently overwrite corrupt persisted data', () => {
+  const dataDirectory = mkdtempSync(join(tmpdir(), 'webintent-store-corrupt-'));
+  const storePath = join(dataDirectory, 'store.json');
+  try {
+    writeFileSync(storePath, '{invalid', 'utf8');
+    assert.throws(() => new WorkspaceStore(dataDirectory), /Unable to read workspace data/);
+    assert.equal(readFileSync(storePath, 'utf8'), '{invalid');
+  } finally {
+    rmSync(dataDirectory, { recursive: true, force: true });
+  }
+});
+
+test('HTTP API validates requests, enforces demo RBAC, and serves mutations', async (t) => {
+  apiStore.resetToSeed();
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  }));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  const healthResponse = await fetch(`${baseUrl}/api/health`);
+  assert.equal(healthResponse.status, 200);
+  assert.equal((await healthResponse.json()).service, 'WebIntentOS API');
+
+  const malformedResponse = await fetch(`${baseUrl}/api/intent/plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{',
+  });
+  assert.equal(malformedResponse.status, 400);
+  assert.equal((await malformedResponse.json()).error, 'INVALID_REQUEST_BODY');
+
+  const planResponse = await fetch(`${baseUrl}/api/intent/plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-actor-role': 'ops_analyst' },
+    body: JSON.stringify({
+      input: 'Find why payment PAY-8942 failed',
+      uiContext: defaultUI(),
+    }),
+  });
+  assert.equal(planResponse.status, 200);
+  assert.ok((await planResponse.json()).steps.length > 0);
+
+  const invalidContextResponse = await fetch(`${baseUrl}/api/intent/plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-actor-role': 'ops_analyst' },
+    body: JSON.stringify({
+      input: 'Compare these products',
+      uiContext: defaultUI({ selectedProductIds: ['NOT-A-REAL-PRODUCT'] }),
+    }),
+  });
+  assert.equal(invalidContextResponse.status, 400);
+  assert.equal((await invalidContextResponse.json()).error, 'INVALID_UI_CONTEXT');
+
+  const invalidAuditResponse = await fetch(`${baseUrl}/api/audit/record`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-actor-role': 'admin' },
+    body: JSON.stringify({ intentText: 'spoofed entry' }),
+  });
+  assert.equal(invalidAuditResponse.status, 400);
+
+  const analystRefundResponse = await fetch(`${baseUrl}/api/payments/PAY-8942/refund`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-actor-role': 'ops_analyst' },
+  });
+  assert.equal(analystRefundResponse.status, 403);
+  assert.equal(apiStore.getPayment('PAY-8942')?.status, 'failed');
+
+  const adminRefundResponse = await fetch(`${baseUrl}/api/payments/PAY-8942/refund`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-actor-role': 'admin' },
+  });
+  assert.equal(adminRefundResponse.status, 200);
+  const refund = (await adminRefundResponse.json()) as {
+    payment: { status: string };
+    snapshotId: string;
+  };
+  assert.equal(refund.payment.status, 'refunded');
+
+  const rollbackResponse = await fetch(`${baseUrl}/api/rollback/${refund.snapshotId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-actor-role': 'admin' },
+  });
+  assert.equal(rollbackResponse.status, 200);
+  assert.equal(apiStore.getPayment('PAY-8942')?.status, 'failed');
+  assert.equal(apiStore.verifyAuditChain().valid, true);
+
+  const unknownApiResponse = await fetch(`${baseUrl}/api/not-a-route`);
+  assert.equal(unknownApiResponse.status, 404);
+  assert.equal((await unknownApiResponse.json()).error, 'API_ROUTE_NOT_FOUND');
 });

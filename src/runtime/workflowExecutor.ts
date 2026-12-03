@@ -12,7 +12,7 @@ import type {
   WorkflowPlan,
   WorkflowStep,
 } from '../../shared/types.ts';
-import { apiClient } from '../api/client.ts';
+import { apiClient, type ApiResult } from '../api/client.ts';
 
 export interface RuntimeController {
   getUIState: () => UIStateContext;
@@ -32,6 +32,29 @@ export interface ExecutionOutcome {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const MAX_TRANSIENT_RETRIES = 3;
+
+async function retryTransientRequest<T>(
+  step: WorkflowStep,
+  request: () => Promise<ApiResult<T>>,
+  updateStep: (step: WorkflowStep, patch: Partial<WorkflowStep>) => void
+): Promise<{ result: ApiResult<T>; recovered: boolean }> {
+  let result = await request();
+  let retries = 0;
+
+  while (!result.ok && result.status === 503 && retries < MAX_TRANSIENT_RETRIES) {
+    retries += 1;
+    updateStep(step, {
+      status: 'retrying',
+      detail: `HTTP 503 received. Retrying in ${250 * 2 ** (retries - 1)}ms (attempt ${retries}/${MAX_TRANSIENT_RETRIES})...`,
+    });
+    await sleep(250 * 2 ** (retries - 1));
+    updateStep(step, { attempts: step.attempts + 1 });
+    result = await request();
+  }
+
+  return { result, recovered: retries > 0 && result.ok };
+}
 
 class PolicyBlockedError extends Error {
   constructor(message: string) {
@@ -278,17 +301,13 @@ export async function executeWorkflowPlan(
 
         case 'payments.diagnose': {
           const paymentId = String(step.params.paymentId);
-          let res = await apiClient.diagnosePayment(actorRole, paymentId);
-          if (!res.ok && res.status === 503) {
-            updateStep(step, {
-              status: 'retrying',
-              detail: `HTTP 503 received (${res.error?.message}). Retrying with backoff...`,
-            });
-            await sleep(550);
-            updateStep(step, { attempts: step.attempts + 1 });
-            res = await apiClient.diagnosePayment(actorRole, paymentId);
-            if (res.ok) hadRetryRecovery = true;
-          }
+          const retry = await retryTransientRequest(
+            step,
+            () => apiClient.diagnosePayment(actorRole, paymentId),
+            updateStep
+          );
+          const res = retry.result;
+          hadRetryRecovery ||= retry.recovered;
 
           if (!res.ok || !res.data) {
             throw new Error(res.error?.message ?? `Diagnosis failed (HTTP ${res.status})`);
@@ -300,7 +319,7 @@ export async function executeWorkflowPlan(
           afterState.diagnosedRootCause = res.data.diagnosis.failureCode;
 
           updateStep(step, {
-            status: hadRetryRecovery ? 'recovered' : 'passed',
+            status: retry.recovered ? 'recovered' : 'passed',
             durationMs: Math.round(performance.now() - stepStart),
             detail: `Root cause isolated: [${res.data.diagnosis.failureCode}] ${res.data.diagnosis.rootCause}`,
             verification: {
@@ -314,17 +333,13 @@ export async function executeWorkflowPlan(
 
         case 'payments.flag': {
           const paymentIds = (step.params.paymentIds as string[]) ?? [];
-          let res = await apiClient.flagPayments(actorRole, paymentIds);
-          if (!res.ok && res.status === 503) {
-            updateStep(step, {
-              status: 'retrying',
-              detail: 'HTTP 503 backpressure. Retrying risk-hold mutation...',
-            });
-            await sleep(550);
-            updateStep(step, { attempts: step.attempts + 1 });
-            res = await apiClient.flagPayments(actorRole, paymentIds);
-            if (res.ok) hadRetryRecovery = true;
-          }
+          const retry = await retryTransientRequest(
+            step,
+            () => apiClient.flagPayments(actorRole, paymentIds),
+            updateStep
+          );
+          const res = retry.result;
+          hadRetryRecovery ||= retry.recovered;
           if (!res.ok || !res.data) {
             throw new Error(res.error?.message ?? 'Flag operation failed');
           }
@@ -333,7 +348,7 @@ export async function executeWorkflowPlan(
           controller.onHighlightSection('payments:ledger');
           afterState.flaggedCount = res.data.updated.length;
           updateStep(step, {
-            status: hadRetryRecovery ? 'recovered' : 'passed',
+            status: retry.recovered ? 'recovered' : 'passed',
             durationMs: Math.round(performance.now() - stepStart),
             detail: `Flagged ${res.data.updated.length} transaction(s) for risk review (snapshot ${createdSnapshotId}).`,
             verification: {
@@ -347,17 +362,13 @@ export async function executeWorkflowPlan(
 
         case 'payments.retry': {
           const paymentId = String(step.params.paymentId);
-          let res = await apiClient.retryPayment(actorRole, paymentId);
-          if (!res.ok && res.status === 503) {
-            updateStep(step, {
-              status: 'retrying',
-              detail: 'Gateway 503 detected. Automatic retry in 550ms...',
-            });
-            await sleep(550);
-            updateStep(step, { attempts: step.attempts + 1 });
-            res = await apiClient.retryPayment(actorRole, paymentId);
-            if (res.ok) hadRetryRecovery = true;
-          }
+          const retry = await retryTransientRequest(
+            step,
+            () => apiClient.retryPayment(actorRole, paymentId),
+            updateStep
+          );
+          const res = retry.result;
+          hadRetryRecovery ||= retry.recovered;
           if (!res.ok || !res.data) {
             throw new Error(res.error?.message ?? 'Retry failed');
           }
@@ -367,7 +378,7 @@ export async function executeWorkflowPlan(
           controller.onHighlightSection('payments:forensics');
           afterState.paymentStatus = res.data.payment.status;
           updateStep(step, {
-            status: hadRetryRecovery ? 'recovered' : 'passed',
+            status: retry.recovered ? 'recovered' : 'passed',
             durationMs: Math.round(performance.now() - stepStart),
             detail: `Payment ${paymentId} reprocessed → status is now "${res.data.payment.status}".`,
             verification: {
@@ -381,17 +392,13 @@ export async function executeWorkflowPlan(
 
         case 'payments.refund': {
           const paymentId = String(step.params.paymentId);
-          let res = await apiClient.refundPayment(actorRole, paymentId);
-          if (!res.ok && res.status === 503) {
-            updateStep(step, {
-              status: 'retrying',
-              detail: 'Gateway 503 detected on refund endpoint. Retrying idempotently...',
-            });
-            await sleep(550);
-            updateStep(step, { attempts: step.attempts + 1 });
-            res = await apiClient.refundPayment(actorRole, paymentId);
-            if (res.ok) hadRetryRecovery = true;
-          }
+          const retry = await retryTransientRequest(
+            step,
+            () => apiClient.refundPayment(actorRole, paymentId),
+            updateStep
+          );
+          const res = retry.result;
+          hadRetryRecovery ||= retry.recovered;
           if (!res.ok || !res.data) {
             if (res.status === 403) {
               updateStep(step, {
@@ -414,7 +421,7 @@ export async function executeWorkflowPlan(
           controller.onHighlightSection('payments:forensics');
           afterState.paymentStatus = res.data.payment.status;
           updateStep(step, {
-            status: hadRetryRecovery ? 'recovered' : 'passed',
+            status: retry.recovered ? 'recovered' : 'passed',
             durationMs: Math.round(performance.now() - stepStart),
             detail: `Refund issued for ${paymentId} → status updated to "${res.data.payment.status}".`,
             verification: {
@@ -428,17 +435,13 @@ export async function executeWorkflowPlan(
 
         case 'reports.generate': {
           const period = (step.params.period as ReportPeriod) ?? 'last_month';
-          let res = await apiClient.generateReport(actorRole, period);
-          if (!res.ok && res.status === 503) {
-            updateStep(step, {
-              status: 'retrying',
-              detail: 'Analytics cluster returned 503. Retrying query...',
-            });
-            await sleep(550);
-            updateStep(step, { attempts: step.attempts + 1 });
-            res = await apiClient.generateReport(actorRole, period);
-            if (res.ok) hadRetryRecovery = true;
-          }
+          const retry = await retryTransientRequest(
+            step,
+            () => apiClient.generateReport(actorRole, period),
+            updateStep
+          );
+          const res = retry.result;
+          hadRetryRecovery ||= retry.recovered;
           if (!res.ok || !res.data) {
             throw new Error(res.error?.message ?? 'Report compilation failed');
           }
@@ -468,7 +471,7 @@ export async function executeWorkflowPlan(
           afterState.reportSettledVolume = report.settledVolume;
 
           updateStep(step, {
-            status: hadRetryRecovery ? 'recovered' : 'passed',
+            status: retry.recovered ? 'recovered' : 'passed',
             durationMs: Math.round(performance.now() - stepStart),
             detail: `Compiled "${report.periodLabel}" (${report.transactionCount} txns, ${formatINR(report.settledVolume)} settled).`,
             verification: {
@@ -571,8 +574,12 @@ export async function executeWorkflowPlan(
       }
 
       // Saga Rollback on failure!
+      let rollbackFailure: string | null = null;
       if (createdSnapshotId) {
-        await apiClient.rollbackSnapshot(actorRole, createdSnapshotId);
+        const rollback = await apiClient.rollbackSnapshot(actorRole, createdSnapshotId);
+        if (!rollback.ok) {
+          rollbackFailure = rollback.error?.message ?? 'Backend snapshot rollback failed.';
+        }
       }
       if (!isPolicyBlock) {
         controller.applyUIState(initialUI);
@@ -580,30 +587,40 @@ export async function executeWorkflowPlan(
       await controller.refreshWorkspace();
 
       if (!isPolicyBlock || createdSnapshotId) {
+        const rollbackSucceeded = rollbackFailure === null;
         plan.steps.push({
           id: `${plan.id}_saga_rb`,
           order: plan.steps.length + 1,
           title: 'Saga Auto-Rollback & State Recovery',
-          description: createdSnapshotId
-            ? `Reverted backend snapshot ${createdSnapshotId} and restored state cleanly`
-            : 'Restored prior UI state cleanly with zero partial corruption',
+          description: rollbackFailure
+            ? `Could not restore backend snapshot ${createdSnapshotId}: ${rollbackFailure}`
+            : createdSnapshotId
+              ? `Reverted backend snapshot ${createdSnapshotId} and restored state cleanly`
+              : 'Restored prior UI state cleanly with zero partial corruption',
           kind: 'rollback',
           actionKey: 'saga.rollback',
           params: { snapshotId: createdSnapshotId ?? null },
           expectedAssertion: 'partialStateReverted === true',
-          status: 'rolled_back',
+          status: rollbackSucceeded ? 'rolled_back' : 'failed',
           attempts: 1,
           durationMs: 22,
-          detail: `Recovered cleanly from: ${failureMessage}`,
+          detail: rollbackFailure
+            ? `Recovery failed after: ${failureMessage}`
+            : `Recovered cleanly from: ${failureMessage}`,
           verification: {
             expected: 'partialStateReverted === true',
-            actual: 'UI & ledger restored to pre-workflow checkpoint',
-            passed: true,
+            actual: rollbackFailure
+              ? `Rollback error: ${rollbackFailure}`
+              : 'UI & ledger restored to pre-workflow checkpoint',
+            passed: rollbackSucceeded,
           },
         });
+        if (rollbackFailure) {
+          failureMessage = `${failureMessage}; rollback also failed: ${rollbackFailure}`;
+        }
       }
       controller.onStepUpdate(structuredClone(plan));
-      overallStatus = isPolicyBlock ? 'blocked' : 'rolled_back';
+      overallStatus = isPolicyBlock ? 'blocked' : rollbackFailure ? 'failed' : 'rolled_back';
       break;
     }
   }
@@ -617,11 +634,13 @@ export async function executeWorkflowPlan(
   }
 
   const totalDurationMs = Math.max(12, Math.round(performance.now() - startTime));
-  const summary =
+  let summary =
     overallStatus === 'blocked'
       ? `Workflow halted at RBAC Gate for "${plan.rawInput}" (missing ${plan.permissionSummary.deniedPermissions.join(', ')}).`
       : overallStatus === 'rolled_back'
         ? `Workflow failed ("${failureMessage}") and executed Saga Rollback safely.`
+        : overallStatus === 'failed'
+          ? `Workflow "${plan.parsed.primaryGoal}" failed: ${failureMessage ?? 'the final state or audit could not be verified'}.`
         : overallStatus === 'recovered'
           ? `Completed "${plan.parsed.primaryGoal}" with automated recovery (${plan.steps.length} steps).`
           : `Executed "${plan.parsed.primaryGoal}" across ${plan.steps.length} verified steps.`;
@@ -635,7 +654,7 @@ export async function executeWorkflowPlan(
           ? 'failure_recovery'
           : 'intent_workflow';
 
-  await apiClient.recordAudit(actorRole, {
+  const auditResult = await apiClient.recordAudit(actorRole, {
     workflowId: plan.id,
     intentText: plan.rawInput,
     actionType: auditActionType,
@@ -649,6 +668,12 @@ export async function executeWorkflowPlan(
   });
 
   await controller.refreshWorkspace();
+  if (!auditResult.ok) {
+    overallStatus = 'failed';
+    summary = `Workflow completed, but its audit record could not be saved: ${
+      auditResult.error?.message ?? 'unknown audit service error'
+    }`;
+  }
   setTimeout(() => controller.onHighlightSection(null), 2400);
 
   return {

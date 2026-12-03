@@ -56,7 +56,10 @@ export class WorkspaceStore {
   private transientFailuresLeft = new Map<string, number>();
   private readonly storePath: string;
 
-  constructor(dataDirectory = path.resolve(process.cwd(), 'server', 'data')) {
+  constructor(
+    dataDirectory =
+      process.env.WEBINTENT_DATA_DIR ?? path.resolve(process.cwd(), 'server', 'data')
+  ) {
     if (!fs.existsSync(dataDirectory)) {
       fs.mkdirSync(dataDirectory, { recursive: true });
     }
@@ -105,21 +108,28 @@ export class WorkspaceStore {
   }
 
   private loadOrSeed(): PersistedData {
-    let parsed: PersistedData | undefined;
-    try {
-      if (fs.existsSync(this.storePath)) {
+    if (fs.existsSync(this.storePath)) {
+      let parsed: PersistedData;
+      try {
         parsed = JSON.parse(fs.readFileSync(this.storePath, 'utf8')) as PersistedData;
+      } catch (error) {
+        throw new Error(
+          `Unable to read workspace data at ${this.storePath}: ${
+            error instanceof Error ? error.message : 'invalid JSON'
+          }`
+        );
       }
-    } catch {
-      parsed = undefined;
-    }
 
-    if (
-      parsed?.products &&
-      parsed.payments &&
-      parsed.auditTrail &&
-      parsed.payments[0]?.currency === 'INR'
-    ) {
+      if (
+        !Array.isArray(parsed.products) ||
+        !Array.isArray(parsed.payments) ||
+        !Array.isArray(parsed.reports) ||
+        !Array.isArray(parsed.auditTrail) ||
+        (parsed.payments.length > 0 && parsed.payments[0]?.currency !== 'INR')
+      ) {
+        throw new Error(`Workspace data at ${this.storePath} has an invalid or unsupported structure.`);
+      }
+
       if (parsed.snapshots) {
         for (const [k, v] of Object.entries(parsed.snapshots)) {
           this.snapshots.set(k, v);
@@ -145,7 +155,9 @@ export class WorkspaceStore {
       auditHashVersion: AUDIT_HASH_VERSION,
       snapshots: Object.fromEntries(this.snapshots.entries()),
     };
-    fs.writeFileSync(this.storePath, JSON.stringify(serialized, null, 2), 'utf8');
+    const temporaryPath = `${this.storePath}.${process.pid}.tmp`;
+    fs.writeFileSync(temporaryPath, JSON.stringify(serialized, null, 2), 'utf8');
+    fs.renameSync(temporaryPath, this.storePath);
   }
 
   private rehashLegacyAuditTrail(data: PersistedData): void {
