@@ -2,6 +2,8 @@
 
 **WebIntentOS** is a full-stack, intent-native Enterprise Commerce & FinOps Control Plane (**NexusOps**) that compiles natural-language operational goals into verified, shortest-path workflows that directly manipulate live application and server state.
 
+**Live demo:** [https://webintentos-demo.onrender.com](https://webintentos-demo.onrender.com)
+
 ## Why It Is Not a Chatbot Overlay
 1. **Semantic Intent Compiler (`shared/intentCompiler.ts`)**: Extracts goals, temporal filters (`last month`, `last 7 days`), entities (`PAY-8942`, SKUs), budget constraints (`under $1000`), and ambiguity signals (`I need to compare these three products`).
 2. **Shortest-Path Workflow Planner**: Generates the minimal state transition DAG given the user's *current* active view and state, skipping redundant navigation.
