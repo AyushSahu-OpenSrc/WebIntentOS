@@ -119,6 +119,7 @@ export type WorkflowStepStatus =
   | 'blocked'
   | 'retrying'
   | 'recovered'
+  | 'pending_approval'
   | 'failed'
   | 'rolled_back'
   | 'skipped';
@@ -201,6 +202,44 @@ export interface WorkflowPlan {
   permissionSummary: PermissionSummary;
   steps: WorkflowStep[];
   createdAt: string;
+}
+
+export type WorkflowRunStatus =
+  | 'queued'
+  | 'running'
+  | 'awaiting_client'
+  | 'pending_approval'
+  | 'success'
+  | 'recovered'
+  | 'blocked'
+  | 'failed'
+  | 'rolled_back'
+  | 'rejected';
+
+export interface WorkflowRun {
+  id: string;
+  actorRole: RoleId;
+  status: WorkflowRunStatus;
+  plan: WorkflowPlan;
+  safeOnly: boolean;
+  cursor: number;
+  uiEffects: Array<{
+    stepId: string;
+    patch: Partial<UIStateContext>;
+    download?: { period: ReportPeriod; format: 'csv' | 'json' };
+  }>;
+  pendingApproval?: {
+    stepId: string;
+    requestedBy: RoleId;
+    requestedAt: string;
+    requiredPermission: Permission;
+    preview: { before: Record<string, unknown>; after: Record<string, unknown> };
+  };
+  lastApproverRole?: RoleId;
+  snapshotId?: string;
+  recovered?: boolean;
+  error?: string;
+  summary?: string;
 }
 
 export interface AuditEntry {

@@ -22,9 +22,23 @@ interface PersistedData {
   auditHashVersion?: number;
   chaosMode: ChaosMode;
   snapshots?: Record<string, Payment[]>;
+  idempotencyRecords?: Record<string, StoredMutationResult>;
 }
 
 const AUDIT_HASH_VERSION = 3;
+
+interface StoredMutationResult {
+  operation: string;
+  paymentId: string;
+  snapshotId: string;
+  result: {
+    ok: boolean;
+    before?: Payment;
+    after?: Payment;
+    error?: string;
+    snapshotId?: string;
+  };
+}
 
 export function computeAuditHash(
   entry: Omit<AuditEntry, 'hash'>
@@ -53,6 +67,7 @@ export function computeAuditHash(
 export class WorkspaceStore {
   private data: PersistedData;
   private snapshots = new Map<string, Payment[]>();
+  private idempotencyRecords = new Map<string, StoredMutationResult>();
   private transientFailuresLeft = new Map<string, number>();
   private readonly storePath: string;
 
@@ -134,6 +149,11 @@ export class WorkspaceStore {
         for (const [k, v] of Object.entries(parsed.snapshots)) {
           this.snapshots.set(k, v);
         }
+        if (parsed.idempotencyRecords) {
+          for (const [key, record] of Object.entries(parsed.idempotencyRecords)) {
+            this.idempotencyRecords.set(key, record);
+          }
+        }
       }
       if (parsed.auditHashVersion !== AUDIT_HASH_VERSION) {
         this.rehashLegacyAuditTrail(parsed);
@@ -154,6 +174,7 @@ export class WorkspaceStore {
       ...target,
       auditHashVersion: AUDIT_HASH_VERSION,
       snapshots: Object.fromEntries(this.snapshots.entries()),
+      idempotencyRecords: Object.fromEntries(this.idempotencyRecords.entries()),
     };
     const temporaryPath = `${this.storePath}.${process.pid}.tmp`;
     fs.writeFileSync(temporaryPath, JSON.stringify(serialized, null, 2), 'utf8');
@@ -231,6 +252,19 @@ export class WorkspaceStore {
     return snapId;
   }
 
+  getLatestSnapshotId(): string | undefined {
+    return Array.from(this.snapshots.keys()).at(-1);
+  }
+
+  getSnapshotSummary(snapshotId: string): Record<string, string> | undefined {
+    const snapshot = this.snapshots.get(snapshotId);
+    return snapshot ? this.summarizeStatuses(snapshot) : undefined;
+  }
+
+  getPaymentStatusSummary(): Record<string, string> {
+    return this.summarizeStatuses(this.data.payments);
+  }
+
   restoreSnapshot(snapshotId: string, actorRole: RoleId): { restored: boolean; error?: string } {
     const snap = this.snapshots.get(snapshotId);
     if (!snap) {
@@ -266,16 +300,80 @@ export class WorkspaceStore {
     return this.data.payments.find((p) => p.id === id);
   }
 
+  getIdempotentMutation(
+    operation: 'retry' | 'refund',
+    key: string,
+    paymentId: string
+  ):
+    | { found: false }
+    | { found: true; conflict: true }
+    | {
+        found: true;
+        conflict: false;
+        result: StoredMutationResult['result'];
+        snapshotId: string;
+      } {
+    const cached = this.idempotencyRecords.get(`${operation}:${key}`);
+    if (!cached) return { found: false };
+    if (cached.paymentId !== paymentId) return { found: true, conflict: true };
+    return {
+      found: true,
+      conflict: false,
+      result: structuredClone(cached.result),
+      snapshotId: cached.snapshotId,
+    };
+  }
+
   mutatePaymentStatus(
     paymentId: string,
     nextStatus: Payment['status'],
-    note: string
-  ): { ok: boolean; before?: Payment; after?: Payment; error?: string } {
+    note: string,
+    idempotency?: { operation: 'retry' | 'refund'; key: string }
+  ): {
+    ok: boolean;
+    before?: Payment;
+    after?: Payment;
+    error?: string;
+    replayed?: boolean;
+    snapshotId?: string;
+  } {
+    const idempotencyRecordKey = idempotency
+      ? `${idempotency.operation}:${idempotency.key}`
+      : undefined;
+    if (idempotencyRecordKey) {
+      const cached = this.idempotencyRecords.get(idempotencyRecordKey);
+      if (cached) {
+        if (cached.paymentId !== paymentId) {
+          return { ok: false, error: 'Idempotency key was already used for a different payment.' };
+        }
+        return { ...structuredClone(cached.result), replayed: true, snapshotId: cached.snapshotId };
+      }
+    }
+
     const idx = this.data.payments.findIndex((p) => p.id === paymentId);
     if (idx === -1) {
       return { ok: false, error: `Payment ${paymentId} not found.` };
     }
     const before = structuredClone(this.data.payments[idx]);
+    const allowedTransitions: Record<Payment['status'], Payment['status'][]> = {
+      failed: ['flagged', 'succeeded', 'refunded'],
+      succeeded: ['flagged', 'refunded'],
+      flagged: ['refunded'],
+      refunded: [],
+    };
+    if (!allowedTransitions[before.status].includes(nextStatus)) {
+      return {
+        ok: false,
+        error: `Payment ${paymentId} cannot transition from "${before.status}" to "${nextStatus}".`,
+      };
+    }
+    if (nextStatus === 'succeeded' && !before.retryable) {
+      return { ok: false, error: `Payment ${paymentId} is not eligible for retry.` };
+    }
+    if (nextStatus === 'refunded' && !before.refundable) {
+      return { ok: false, error: `Payment ${paymentId} is not eligible for refund.` };
+    }
+    const snapshotId = idempotency ? this.createSnapshot() : undefined;
     const updated: Payment = {
       ...before,
       status: nextStatus,
@@ -321,8 +419,17 @@ export class WorkspaceStore {
     }
 
     this.data.payments[idx] = updated;
+    const result = { ok: true, before, after: updated, ...(snapshotId ? { snapshotId } : {}) };
+    if (idempotencyRecordKey && idempotency && snapshotId) {
+      this.idempotencyRecords.set(idempotencyRecordKey, {
+        operation: idempotency.operation,
+        paymentId,
+        snapshotId,
+        result,
+      });
+    }
     this.persist();
-    return { ok: true, before, after: updated };
+    return result;
   }
 
   buildReportFromPayments(
@@ -493,6 +600,7 @@ export class WorkspaceStore {
 
   resetToSeed(): void {
     this.snapshots.clear();
+    this.idempotencyRecords.clear();
     this.transientFailuresLeft.clear();
     this.data = this.createInitialState();
     this.persist();
