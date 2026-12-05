@@ -1,16 +1,10 @@
 import {
-  BarChart3,
-  Box,
   CheckCircle2,
-  CreditCard,
-  History,
-  LayoutDashboard,
   ShieldAlert,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  AppView,
   ChaosMode,
   ClarificationRequest,
   ReportData,
@@ -23,29 +17,25 @@ import type {
 } from '../shared/types.ts';
 import { apiClient } from './api/client.ts';
 import { AuditView } from './components/AuditView.tsx';
+import { AppSidebar } from './components/AppSidebar.tsx';
 import { CatalogView } from './components/CatalogView.tsx';
 import { IntentCommandBar } from './components/IntentCommandBar.tsx';
 import { OverviewView } from './components/OverviewView.tsx';
 import { PaymentsView } from './components/PaymentsView.tsx';
 import { PS05ChecklistModal, type PS05Progress } from './components/PS05ChecklistModal.tsx';
 import { ReportsView } from './components/ReportsView.tsx';
+import { SignInScreen } from './components/SignInScreen.tsx';
 import { TopControlBar } from './components/TopControlBar.tsx';
 import { WorkflowExecutionRail } from './components/WorkflowExecutionRail.tsx';
 import { executeWorkflowPlan, observeWorkflowRun } from './runtime/workflowExecutor.ts';
 
-const NAV_TABS: { id: AppView; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'catalog', label: 'Catalog & Compare', icon: Box },
-  { id: 'payments', label: 'Payments & Forensics', icon: CreditCard },
-  { id: 'reports', label: 'Financial Reports', icon: BarChart3 },
-  { id: 'audit', label: 'Audit & Replay', icon: History },
-];
-
 export function App() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [sessionState, setSessionState] = useState<'checking' | 'signed_out' | 'signed_in' | 'unavailable'>('checking');
+  const [sessionNotice, setSessionNotice] = useState<string>();
   const [demoLoginEnabled, setDemoLoginEnabled] = useState(false);
   const [actorRole, setActorRole] = useState<RoleId>('ops_analyst');
   const [chaosMode, setChaosMode] = useState<ChaosMode>('none');
@@ -133,7 +123,15 @@ export function App() {
           });
         }
       } else {
-        setApiError(res.error?.message ?? 'The API did not return workspace data.');
+        const message = res.error?.message ?? 'The workspace could not be loaded.';
+        if (res.status === 401) {
+          setIsAuthenticated(false);
+          setSessionState('signed_out');
+          setSessionNotice('Your session expired. Sign in again to continue.');
+          setWorkspace(null);
+          return;
+        }
+        setApiError(message);
       }
     },
     [actorRole]
@@ -145,16 +143,20 @@ export function App() {
       const session = await apiClient.getSession();
       if (!active) return;
       if (!session.ok || !session.data) {
+        setSessionState('unavailable');
         setApiError(session.error?.message ?? 'Unable to check the current sign-in session.');
         return;
       }
       setDemoLoginEnabled(session.data.demoLoginEnabled);
       setIsAuthenticated(session.data.authenticated);
       if (session.data.authenticated && session.data.role) {
+        setSessionState('signed_in');
+        setSessionNotice(undefined);
         setActorRole(session.data.role);
         await fetchWorkspace(session.data.role);
       } else {
-        setApiError('Sign in to load the workspace.');
+        setSessionState('signed_out');
+        setApiError(null);
       }
     })();
     return () => {
@@ -200,15 +202,17 @@ export function App() {
     [actorRole, intentInput, isAuthenticated, showToast]
   );
 
-  const handleRoleChange = async (nextRole: RoleId) => {
+  const handleRoleChange = async (nextRole: RoleId): Promise<boolean> => {
     const res = await apiClient.demoLogin(nextRole);
     if (!res.ok || !res.data) {
       const message = res.error?.message ?? 'Demo quick-login failed.';
       showToast('error', message);
-      return;
+      return false;
     }
     setActorRole(nextRole);
     setIsAuthenticated(true);
+    setSessionState('signed_in');
+    setSessionNotice(undefined);
     setWorkspace(null);
     setPaymentActionFeedback(null);
     setExportError(null);
@@ -217,19 +221,24 @@ export function App() {
       await compileIntent(activePlan.rawInput, nextRole);
     }
     showToast('ok', `Signed in to the demo as ${nextRole}.`);
+    return true;
   };
 
-  const handleLogin = async (role: RoleId, password: string) => {
+  const handleLogin = async (
+    role: RoleId,
+    password: string
+  ): Promise<{ ok: boolean; message?: string }> => {
     const res = await apiClient.login(role, password);
     if (!res.ok || !res.data) {
-      showToast('error', res.error?.message ?? 'Sign-in failed.');
-      return;
+      return { ok: false, message: res.error?.message ?? 'Sign-in failed.' };
     }
     setActorRole(res.data.role);
     setIsAuthenticated(true);
+    setSessionState('signed_in');
+    setSessionNotice(undefined);
     setWorkspace(null);
     await fetchWorkspace(res.data.role);
-    showToast('ok', `Signed in as ${res.data.role}.`);
+    return { ok: true };
   };
 
   const handleLogout = async () => {
@@ -239,10 +248,34 @@ export function App() {
       return;
     }
     setIsAuthenticated(false);
+    setSessionState('signed_out');
+    setSessionNotice('You have signed out.');
     setWorkspace(null);
     setActivePlan(null);
     setIsRailOpen(false);
-    setApiError('Sign in to load the workspace.');
+    setApiError(null);
+  };
+
+  const handleRetrySession = async () => {
+    setSessionState('checking');
+    setApiError(null);
+    const session = await apiClient.getSession();
+    if (!session.ok || !session.data) {
+      setSessionState('unavailable');
+      setApiError(session.error?.message ?? 'Unable to check the current sign-in session.');
+      return;
+    }
+    setDemoLoginEnabled(session.data.demoLoginEnabled);
+    if (session.data.authenticated && session.data.role) {
+      setActorRole(session.data.role);
+      setIsAuthenticated(true);
+      setSessionState('signed_in');
+      setSessionNotice(undefined);
+      await fetchWorkspace(session.data.role);
+      return;
+    }
+    setIsAuthenticated(false);
+    setSessionState('signed_out');
   };
 
   const runPlan = async (
@@ -524,106 +557,89 @@ export function App() {
     if (plan && !plan.parsed.clarification) await runPlan(plan);
   };
 
-  return (
-    <div className="glass-canvas relative min-h-screen overflow-x-hidden transition-colors duration-300">
-      {/* Ambient Floating Aurora Light Spheres behind Frosted Glass */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="animate-aurora absolute -left-24 top-16 h-80 w-80 rounded-full bg-indigo-500/20 blur-[96px]" />
-        <div
-          className="animate-aurora absolute right-0 top-1/3 h-96 w-96 rounded-full bg-cyan-500/15 blur-[110px]"
-          style={{ animationDelay: '3.5s' }}
-        />
-        <div
-          className="animate-aurora absolute bottom-0 left-1/3 h-80 w-80 rounded-full bg-emerald-500/12 blur-[110px]"
-          style={{ animationDelay: '6s' }}
-        />
-      </div>
+  if (sessionState === 'checking') {
+    return (
+      <main className="session-checking glass-canvas" aria-live="polite">
+        <span className="loading-mark" aria-hidden="true">W</span>
+        <p>Checking your session…</p>
+      </main>
+    );
+  }
 
-      <TopControlBar
-        actorRole={actorRole}
-        isAuthenticated={isAuthenticated}
+  if (sessionState !== 'signed_in' || !isAuthenticated) {
+    return (
+      <SignInScreen
         demoLoginEnabled={demoLoginEnabled}
-        onChangeRole={handleRoleChange}
-        onLogin={(role, password) => void handleLogin(role, password)}
-        onLogout={() => void handleLogout()}
-        chaosMode={chaosMode}
-        onChangeChaos={handleChangeChaos}
-        auditChainValid={workspace?.auditChainValid ?? true}
-        onResetWorkspace={handleResetWorkspace}
-        isResetting={isResetting}
+        connectionUnavailable={sessionState === 'unavailable'}
+        sessionNotice={sessionNotice}
+        onQuickLogin={handleRoleChange}
+        onLogin={handleLogin}
+        onRetry={() => void handleRetrySession()}
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-        ps05Score={Object.values(ps05Progress).filter(Boolean).length}
-        onOpenPS05Guide={() => setPs05Open(true)}
       />
+    );
+  }
 
-      <IntentCommandBar
-        input={intentInput}
-        onChangeInput={setIntentInput}
-        onCompile={(txt) => void compileIntent(txt)}
-        onCompileAndRun={(txt) => void handleCompileAndRun(txt)}
-        isCompiling={isCompiling}
-        isExecuting={isExecuting}
-        activePlan={activePlan}
-        onResolveClarification={(field, ids) => void handleResolveClarification(field, ids)}
-        isRailOpen={isRailOpen}
-        onToggleRail={() => setIsRailOpen((prev) => !prev)}
+  return (
+    <div className={`app-shell glass-canvas${theme === 'light' ? ' theme-light' : ''}`}>
+      <AppSidebar
+        activeView={uiState.activeView}
+        onNavigate={(view) => applyUIState({ activeView: view })}
       />
+      <div className="app-content">
+        <TopControlBar
+          actorRole={actorRole}
+          demoLoginEnabled={demoLoginEnabled}
+          onChangeRole={(role) => void handleRoleChange(role)}
+          onLogout={() => void handleLogout()}
+          chaosMode={chaosMode}
+          onChangeChaos={handleChangeChaos}
+          auditChainValid={workspace?.auditChainValid ?? true}
+          onResetWorkspace={handleResetWorkspace}
+          isResetting={isResetting}
+          theme={theme}
+          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          ps05Score={Object.values(ps05Progress).filter(Boolean).length}
+          onOpenPS05Guide={() => setPs05Open(true)}
+        />
 
-      <main className="relative z-10 mx-auto max-w-[1680px] px-4 py-6 sm:px-6">
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <IntentCommandBar
+          input={intentInput}
+          onChangeInput={setIntentInput}
+          onCompile={(txt) => void compileIntent(txt)}
+          onCompileAndRun={(txt) => void handleCompileAndRun(txt)}
+          isCompiling={isCompiling}
+          isExecuting={isExecuting}
+          activePlan={activePlan}
+          onResolveClarification={(field, ids) => void handleResolveClarification(field, ids)}
+          isRailOpen={isRailOpen}
+          onToggleRail={() => setIsRailOpen((prev) => !prev)}
+        />
+
+        <main className="workspace-main" id="workspace">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
           {/* Main Workspace: Full Width (12 cols) when Rail closed, 8 cols when Rail open */}
           <div className={`space-y-5 ${isRailOpen ? 'xl:col-span-8' : 'xl:col-span-12'}`}>
-            <nav className="glass-panel flex flex-wrap items-center gap-1.5 rounded-full p-1.5">
-              {NAV_TABS.map((tab) => {
-                const Icon = tab.icon;
-                const active = uiState.activeView === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => applyUIState({ activeView: tab.id })}
-                    className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-200 ${
-                      active
-                        ? 'bg-slate-900 text-white shadow-sm dark:bg-indigo-600'
-                        : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-
             {!workspace ? (
               <div
-                className="glass-panel rounded-3xl p-8 text-center text-sm text-slate-600 dark:text-slate-300"
+                className="workspace-error-panel"
                 role={apiError ? 'alert' : 'status'}
               >
                 {apiError ? (
                   <>
-                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                      WebIntentOS API is unavailable
-                    </h2>
-                    <p className="mx-auto mt-2 max-w-2xl text-xs text-rose-700 dark:text-rose-300">
-                      {apiError}
-                    </p>
-                    <p className="mx-auto mt-3 max-w-2xl text-xs text-slate-500 dark:text-slate-400">
-                      Start the full-stack app from the project directory with{' '}
-                      <code className="font-mono">npm install</code> and{' '}
-                      <code className="font-mono">npm run dev</code>, then retry.
-                    </p>
+                    <h2>Can’t load the workspace</h2>
+                    <p>{apiError}</p>
                     <button
                       type="button"
-                      onClick={() => void fetchWorkspace(actorRole)}
-                      className="mt-4 rounded-full bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                      onClick={() => void handleRetrySession()}
+                      className="button-primary"
                     >
-                      Retry connection
+                      Retry
                     </button>
                   </>
                 ) : (
-                  'Connecting to the WebIntentOS API...'
+                  <p>Loading workspace data…</p>
                 )}
               </div>
             ) : (
@@ -750,6 +766,7 @@ export function App() {
           )}
         </div>
       </main>
+      </div>
 
       <PS05ChecklistModal
         open={ps05Open}
