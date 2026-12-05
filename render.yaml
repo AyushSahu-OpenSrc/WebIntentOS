@@ -15,3 +15,5 @@ services:
         value: production
       - key: WEBINTENT_DATA_DIR
         value: /tmp/webintent-data
+      - key: DEMO_AUTH_ENABLED
+        value: "true"

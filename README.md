@@ -1,22 +1,25 @@
 # WebIntentOS — Intent-Based Web Navigation (`SNH-WD-05`)
 
-**WebIntentOS** is a full-stack, intent-native Enterprise Commerce & FinOps Control Plane (**NexusOps**) that compiles natural-language operational goals into verified, shortest-path workflows that directly manipulate live application and server state.
+**WebIntentOS** is a full-stack, intent-native Enterprise Commerce & FinOps Control Plane (**NexusOps**) that compiles supported natural-language operational goals into validated, server-owned workflows that act on application and server state.
 
 **Live demo:** [https://webintentos-demo.onrender.com](https://webintentos-demo.onrender.com)
 
 ## Why It Is Not a Chatbot Overlay
 1. **Semantic Intent Compiler (`shared/intentCompiler.ts`)**: Extracts goals, temporal filters (`last month`, `last 7 days`), entities (`PAY-8942`, SKUs), budget constraints (`under $1000`), and ambiguity signals (`I need to compare these three products`).
 2. **Shortest-Path Workflow Planner**: Generates the minimal state transition DAG given the user's *current* active view and state, skipping redundant navigation.
-3. **Dual-Layer RBAC Gate (`shared/rbac.ts` + `server/index.ts`)**: Validates permissions in pre-flight AND enforces them on every Express API route via `x-actor-role` (`admin`, `finance_lead`, `ops_analyst`, `viewer`), supporting safe partial sub-workflow execution or role elevation.
-4. **Live App State Mutation & Verification**: Physically navigates views, updates filter matrices, opens comparison tables, runs multi-hop payment forensics, and verifies `Expected vs Actual` post-conditions after every step.
-5. **Failure Recovery & Saga Rollback**: Includes a live **Chaos Fault Injector** (`transient_503` auto-retry, `persistent_500` saga rollback, `verification_drift` assertion catch).
-6. **SHA-256 Hash-Chained Audit Trail (`server/store.ts`)**: Every workflow, permission block, recovery, and manual action is chained (`prevHash -> hash`) with JSON before/after state diffs, one-click Replay, and Pre-Mutation Snapshot Rollback.
+3. **Signed session and server-side RBAC (`server/auth.ts`, `shared/rbac.ts`)**: The API accepts a signed HS256 JWT in an `HttpOnly`, `SameSite=Strict` cookie, derives the actor role from its verified claims, and ignores `x-actor-role`. The demo roles are `admin`, `finance_lead`, `ops_analyst`, and `viewer`.
+4. **Server-owned workflow runs (`server/workflowRuns.ts`)**: The server validates an allow-listed, typed plan, caps it at 15 steps, checks referenced entities and permissions, executes API actions, tracks progress, and verifies post-conditions. The browser only applies server-requested UI state changes and acknowledges them.
+5. **Approval and mutation safety**: Refunds and rollbacks pause for approval; retries at or above ₹10,000 require approval by default. Payment transitions are checked in the store, and retry/refund mutations require idempotency keys.
+6. **Failure recovery**: The demo **Chaos Fault Injector** exercises bounded 503 retries, persistent 500 failure handling, verification-drift detection, and rollback of supported payment mutations.
+7. **Server-owned SHA-256 audit trail (`server/store.ts`)**: Workflow outcomes, approvals, permission blocks, recovery, and supported manual actions are chained (`prevHash -> hash`) with state diffs. The chain is verifiable and tamper-evident within the store; it is not an immutable external ledger.
 
 ## Demo Scope and Security Boundary
 
-This repository is a local demonstration backed by a JSON file, seeded data, and simulated actor roles. The selected role is sent in the `x-actor-role` header so the server can demonstrate permission checks; it is **not authentication** and must not be used as an authorization mechanism for a public or production deployment. A production deployment needs an authenticated identity provider, server-verified roles, durable transactional storage, and an audit-chain head anchored outside the writable application store.
+This repository is a demonstration backed by seeded data and a JSON file. It now issues signed sessions and enforces roles on the server, but its built-in demo quick-login intentionally lets a visitor select a seeded role when `DEMO_AUTH_ENABLED=true`. The Render demo explicitly enables that mode so reviewers can try every role; it is **not a real identity system**. In deployments where quick-login is disabled, configure a distinct `WEBINTENT_PASSWORD_<ROLE>` for each seeded login (for example `WEBINTENT_PASSWORD_ADMIN`) and a stable `WEBINTENT_JWT_SECRET`. The local-only sample passwords are `demo-admin`, `demo-finance_lead`, `demo-ops_analyst`, and `demo-viewer`.
 
-The audit chain detects changes to its entries and links. It is tamper-evident within the local demo store, not an immutable or independently notarized ledger.
+The API uses Helmet headers, a same-origin/restricted-origin policy, a 16 KB JSON body limit, and general plus mutation rate limits. These are baseline protections, not a substitute for a production threat model, external identity provider, secret rotation, durable transactional storage, or operational monitoring. Workflows are held in server memory while running; demo data and sessions can be lost when the service restarts.
+
+The audit chain detects changes to its entries and links. It is tamper-evident within the local demo store, not an immutable or independently notarized ledger. Sensitive workflow actions require server-side approval, but this demo does not implement a separate enterprise approver identity or an external approval policy engine.
 
 ## Public Demo Deployment
 
@@ -27,6 +30,8 @@ The repository includes a Render Blueprint in [`render.yaml`](./render.yaml). To
 3. Choose **Deploy Blueprint**. After its deploy is live, open the generated `*.onrender.com` service URL; Render checks `/api/health`.
 
 The Blueprint uses Render's free web-service plan. Free services can sleep when idle, so the first visit may take a little time to wake up. Its JSON demo store is deliberately placed in ephemeral `/tmp` storage and can reset after a restart or redeploy. Do not put real customer, payment, or secret data in this demo. For durable production service, replace the JSON store with a transactional database and an authenticated identity system before enabling real operations.
+
+The public Blueprint explicitly sets `DEMO_AUTH_ENABLED=true`; anyone can therefore choose a demo role, including Admin. This is solely for the public sample application. Set it to `false` and configure per-role passwords plus `WEBINTENT_JWT_SECRET` before using password login in a private deployment. Locally, sign-in supports usernames `admin`, `finance_lead`, `ops_analyst`, and `viewer` with the sample passwords listed above.
 
 Every push to `main` also runs the GitHub Actions workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), which runs the tests and production build.
 

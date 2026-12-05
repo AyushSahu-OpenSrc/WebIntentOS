@@ -8,6 +8,7 @@ import type {
   RoleId,
   UIStateContext,
   WorkflowPlan,
+  WorkflowRun,
   WorkspacePayload,
 } from '../../shared/types.ts';
 
@@ -54,7 +55,7 @@ function getApiError(value: unknown, fallbackMessage: string): ApiResult<never>[
 
 async function request<T>(
   url: string,
-  role: RoleId,
+  _role: RoleId,
   options: RequestInit = {}
 ): Promise<ApiResult<T>> {
   try {
@@ -63,7 +64,6 @@ async function request<T>(
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
-        'x-actor-role': role,
         ...(options.headers ?? {}),
       },
     });
@@ -116,6 +116,32 @@ async function request<T>(
 }
 
 export const apiClient = {
+  getSession() {
+    return request<{
+      authenticated: boolean;
+      role?: RoleId;
+      demoLoginEnabled: boolean;
+    }>('/api/auth/session', 'viewer');
+  },
+
+  demoLogin(role: RoleId) {
+    return request<{ authenticated: boolean; role: RoleId }>('/api/auth/demo-login', role, {
+      method: 'POST',
+      body: JSON.stringify({ role }),
+    });
+  },
+
+  login(username: RoleId, password: string) {
+    return request<{ authenticated: boolean; role: RoleId }>('/api/auth/login', username, {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+  },
+
+  logout() {
+    return request<{ authenticated: false }>('/api/auth/logout', 'viewer', { method: 'POST' });
+  },
+
   getWorkspace(role: RoleId) {
     return request<WorkspacePayload>('/api/workspace', role);
   },
@@ -124,6 +150,42 @@ export const apiClient = {
     return request<WorkflowPlan>('/api/intent/plan', role, {
       method: 'POST',
       body: JSON.stringify({ input, uiContext }),
+    });
+  },
+
+  validateWorkflow(role: RoleId, plan: WorkflowPlan, safeOnly: boolean) {
+    return request<{ plan: WorkflowPlan }>('/api/workflows/validate', role, {
+      method: 'POST',
+      body: JSON.stringify({ plan, safeOnly }),
+    });
+  },
+
+  startWorkflow(role: RoleId, workflowId: string) {
+    return request<{ run: WorkflowRun }>(`/api/workflows/${encodeURIComponent(workflowId)}/run`, role, {
+      method: 'POST',
+    });
+  },
+
+  getWorkflowRun(role: RoleId, workflowId: string) {
+    return request<{ run: WorkflowRun }>(`/api/workflows/${encodeURIComponent(workflowId)}`, role);
+  },
+
+  acknowledgeWorkflowUI(role: RoleId, workflowId: string, uiState: UIStateContext) {
+    return request<{ run: WorkflowRun }>(`/api/workflows/${encodeURIComponent(workflowId)}/ack`, role, {
+      method: 'POST',
+      body: JSON.stringify({ uiState }),
+    });
+  },
+
+  approveWorkflow(role: RoleId, workflowId: string) {
+    return request<{ run: WorkflowRun }>(`/api/workflows/${encodeURIComponent(workflowId)}/approve`, role, {
+      method: 'POST',
+    });
+  },
+
+  rejectWorkflow(role: RoleId, workflowId: string) {
+    return request<{ run: WorkflowRun }>(`/api/workflows/${encodeURIComponent(workflowId)}/reject`, role, {
+      method: 'POST',
     });
   },
 
@@ -152,6 +214,7 @@ export const apiClient = {
       after: Record<string, unknown>;
     }>(`/api/payments/${encodeURIComponent(paymentId)}/retry`, role, {
       method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
     });
   },
 
@@ -163,6 +226,7 @@ export const apiClient = {
       after: Record<string, unknown>;
     }>(`/api/payments/${encodeURIComponent(paymentId)}/refund`, role, {
       method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
     });
   },
 
@@ -183,14 +247,13 @@ export const apiClient = {
     });
   },
 
-  async exportReport(role: RoleId, period: ReportPeriod, format: 'csv' | 'json') {
+  async exportReport(_role: RoleId, period: ReportPeriod, format: 'csv' | 'json') {
     try {
       const res = await fetch(
         `/api/reports/${encodeURIComponent(period)}/export?format=${encodeURIComponent(format)}`,
         {
           headers: {
             Accept: format === 'json' ? 'application/json' : 'text/csv',
-            'x-actor-role': role,
           },
         }
       );
@@ -245,27 +308,6 @@ export const apiClient = {
         },
       };
     }
-  },
-
-  recordAudit(
-    role: RoleId,
-    payload: {
-      workflowId?: string;
-      intentText: string;
-      actionType: AuditEntry['actionType'];
-      summary: string;
-      status: AuditEntry['status'];
-      permissionsChecked: Permission[];
-      stateDiff: { before: Record<string, unknown>; after: Record<string, unknown> };
-      durationMs: number;
-      replayable: boolean;
-      snapshotId?: string;
-    }
-  ) {
-    return request<{ entry: AuditEntry; auditChainValid: boolean }>('/api/audit/record', role, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
   },
 
   verifyAuditChain(role: RoleId) {

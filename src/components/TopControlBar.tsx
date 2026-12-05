@@ -10,13 +10,18 @@ import {
   Sun,
   Zap,
 } from 'lucide-react';
+import { useState } from 'react';
 import { formatINR } from '../../shared/format.ts';
 import { ACTORS } from '../../shared/rbac.ts';
 import type { ChaosMode, RoleId } from '../../shared/types.ts';
 
 interface TopControlBarProps {
   actorRole: RoleId;
+  isAuthenticated: boolean;
+  demoLoginEnabled: boolean;
   onChangeRole: (role: RoleId) => void;
+  onLogin: (role: RoleId, password: string) => void;
+  onLogout: () => void;
   chaosMode: ChaosMode;
   onChangeChaos: (mode: ChaosMode) => void;
   auditChainValid: boolean;
@@ -51,7 +56,11 @@ const CHAOS_LABELS: Record<ChaosMode, { label: string; tone: string }> = {
 
 export function TopControlBar({
   actorRole,
+  isAuthenticated,
+  demoLoginEnabled,
   onChangeRole,
+  onLogin,
+  onLogout,
   chaosMode,
   onChangeChaos,
   auditChainValid,
@@ -63,6 +72,9 @@ export function TopControlBar({
   onOpenPS05Guide,
 }: TopControlBarProps) {
   const actor = ACTORS[actorRole];
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginRole, setLoginRole] = useState<RoleId>('ops_analyst');
+  const [quickLoginRole, setQuickLoginRole] = useState<RoleId>('ops_analyst');
 
   return (
     <header className="glass-header sticky top-0 z-30 transition-colors duration-300">
@@ -107,7 +119,7 @@ export function TopControlBar({
             <span>{auditChainValid ? 'Verified' : 'Alert'}</span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          {isAuthenticated && actorRole === 'admin' && <div className="flex items-center gap-1.5">
             <Zap
               className={`h-3.5 w-3.5 ${
                 chaosMode === 'none'
@@ -131,38 +143,108 @@ export function TopControlBar({
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
 
           <div className="glass-subcard flex items-center gap-2 rounded-full px-3.5 py-1">
             <Shield className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
             <div className="flex flex-col">
-              <select
-                aria-label="Active RBAC Actor Role"
-                title="Demo-only role selector. This is not authentication."
-                value={actorRole}
-                onChange={(e) => onChangeRole(e.target.value as RoleId)}
-                className="cursor-pointer bg-transparent text-xs font-semibold text-slate-900 outline-none dark:text-slate-100"
-              >
-                {ROLE_OPTIONS.map((r) => (
-                  <option
-                    key={r}
-                    value={r}
-                    className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+              {demoLoginEnabled ? (
+                <>
+                  {isAuthenticated ? (
+                    <select
+                      aria-label="Quick login as demo role"
+                      title="Demo role quick-login is enabled by server configuration."
+                      value={actorRole}
+                      onChange={(e) => onChangeRole(e.target.value as RoleId)}
+                      className="cursor-pointer bg-transparent text-xs font-semibold text-slate-900 outline-none dark:text-slate-100"
+                    >
+                      {ROLE_OPTIONS.map((r) => (
+                        <option key={r} value={r} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+                          {ACTORS[r].title} ({ACTORS[r].name})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <select
+                        aria-label="Quick login as demo role"
+                        value={quickLoginRole}
+                        onChange={(e) => setQuickLoginRole(e.target.value as RoleId)}
+                        className="max-w-36 bg-transparent text-xs font-semibold text-slate-900 outline-none dark:text-slate-100"
+                      >
+                        {ROLE_OPTIONS.map((r) => (
+                          <option key={r} value={r}>{ACTORS[r].title}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => onChangeRole(quickLoginRole)}
+                        className="text-xs font-bold text-indigo-700 dark:text-cyan-300"
+                      >
+                        Quick login
+                      </button>
+                    </div>
+                  )}
+                  {isAuthenticated && (
+                    <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                      Demo quick-login · simulated identity
+                    </span>
+                  )}
+                  {isAuthenticated && (
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {actor.permissions.length} perms • Cap {formatINR(actor.maxRefundAmount)}
+                    </span>
+                  )}
+                </>
+              ) : isAuthenticated ? (
+                <>
+                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {actor.title} ({actor.name})
+                  </span>
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    Signed in · server-verified session
+                  </span>
+                  <button type="button" onClick={onLogout} className="text-[10px] font-semibold text-indigo-700 dark:text-cyan-300">
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <form
+                  className="flex items-center gap-1.5"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    onLogin(loginRole, loginPassword);
+                    setLoginPassword('');
+                  }}
+                >
+                  <select
+                    aria-label="Username"
+                    value={loginRole}
+                    onChange={(event) => setLoginRole(event.target.value as RoleId)}
+                    className="max-w-36 bg-transparent text-xs font-semibold text-slate-900 outline-none dark:text-slate-100"
                   >
-                    {ACTORS[r].title} ({ACTORS[r].name})
-                  </option>
-                ))}
-              </select>
-              <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                Demo role · no real sign-in
-              </span>
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                {actor.permissions.length} perms • Cap {formatINR(actor.maxRefundAmount)}
-              </span>
+                    {ROLE_OPTIONS.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label="Password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(event) => setLoginPassword(event.target.value)}
+                    placeholder="Password"
+                    className="w-24 rounded-md border border-slate-300 bg-white/70 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900/70"
+                  />
+                  <button type="submit" className="text-xs font-bold text-indigo-700 dark:text-cyan-300">
+                    Sign in
+                  </button>
+                </form>
+              )}
             </div>
           </div>
 
-          <button
+          {isAuthenticated && actorRole === 'admin' && <button
             type="button"
             onClick={onOpenPS05Guide}
             className="inline-flex items-center gap-1.5 rounded-full border border-indigo-300/70 bg-indigo-50/90 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-400/35 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
@@ -170,7 +252,7 @@ export function TopControlBar({
           >
             <ClipboardCheck className="h-3.5 w-3.5" />
             <span>PS-05 Guide ({ps05Score}/7)</span>
-          </button>
+          </button>}
 
           <button
             type="button"

@@ -18,6 +18,7 @@ import type {
   RoleId,
   UIStateContext,
   WorkflowPlan,
+  WorkflowRun,
   WorkspacePayload,
 } from '../shared/types.ts';
 import { apiClient } from './api/client.ts';
@@ -30,7 +31,7 @@ import { PS05ChecklistModal, type PS05Progress } from './components/PS05Checklis
 import { ReportsView } from './components/ReportsView.tsx';
 import { TopControlBar } from './components/TopControlBar.tsx';
 import { WorkflowExecutionRail } from './components/WorkflowExecutionRail.tsx';
-import { executeWorkflowPlan } from './runtime/workflowExecutor.ts';
+import { executeWorkflowPlan, observeWorkflowRun } from './runtime/workflowExecutor.ts';
 
 const NAV_TABS: { id: AppView; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -44,6 +45,8 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [demoLoginEnabled, setDemoLoginEnabled] = useState(false);
   const [actorRole, setActorRole] = useState<RoleId>('ops_analyst');
   const [chaosMode, setChaosMode] = useState<ChaosMode>('none');
   const [intentInput, setIntentInput] = useState('Find why payment PAY-8942 failed');
@@ -59,6 +62,7 @@ export function App() {
     auditTrail: false,
   });
   const [activePlan, setActivePlan] = useState<WorkflowPlan | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<WorkflowRun['pendingApproval']>();
   const [isCompiling, setIsCompiling] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
@@ -108,11 +112,9 @@ export function App() {
   }, [theme]);
 
   const applyUIState = useCallback((patch: Partial<UIStateContext>) => {
-    setUIState((prev) => {
-      const next = { ...prev, ...patch };
-      uiStateRef.current = next;
-      return next;
-    });
+    const next = { ...uiStateRef.current, ...patch };
+    uiStateRef.current = next;
+    setUIState(next);
   }, []);
 
   const fetchWorkspace = useCallback(
@@ -138,7 +140,26 @@ export function App() {
   );
 
   useEffect(() => {
-    void fetchWorkspace('ops_analyst');
+    let active = true;
+    void (async () => {
+      const session = await apiClient.getSession();
+      if (!active) return;
+      if (!session.ok || !session.data) {
+        setApiError(session.error?.message ?? 'Unable to check the current sign-in session.');
+        return;
+      }
+      setDemoLoginEnabled(session.data.demoLoginEnabled);
+      setIsAuthenticated(session.data.authenticated);
+      if (session.data.authenticated && session.data.role) {
+        setActorRole(session.data.role);
+        await fetchWorkspace(session.data.role);
+      } else {
+        setApiError('Sign in to load the workspace.');
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [fetchWorkspace]);
 
   const compileIntent = useCallback(
@@ -146,6 +167,10 @@ export function App() {
       const raw = (overrideInput ?? intentInput).trim();
       if (!raw) return null;
       const effectiveRole = roleOverride ?? actorRole;
+      if (!isAuthenticated) {
+        showToast('error', 'Sign in before compiling an intent.');
+        return null;
+      }
       setIsCompiling(true);
       try {
         const res = await apiClient.planIntent(effectiveRole, raw, uiStateRef.current);
@@ -172,17 +197,52 @@ export function App() {
         setIsCompiling(false);
       }
     },
-    [actorRole, intentInput, showToast]
+    [actorRole, intentInput, isAuthenticated, showToast]
   );
 
   const handleRoleChange = async (nextRole: RoleId) => {
+    const res = await apiClient.demoLogin(nextRole);
+    if (!res.ok || !res.data) {
+      const message = res.error?.message ?? 'Demo quick-login failed.';
+      showToast('error', message);
+      return;
+    }
     setActorRole(nextRole);
+    setIsAuthenticated(true);
+    setWorkspace(null);
     setPaymentActionFeedback(null);
     setExportError(null);
-    if (activePlan) {
+    await fetchWorkspace(nextRole);
+    if (activePlan && !pendingApproval) {
       await compileIntent(activePlan.rawInput, nextRole);
     }
-    showToast('ok', `Active RBAC session switched to ${nextRole}.`);
+    showToast('ok', `Signed in to the demo as ${nextRole}.`);
+  };
+
+  const handleLogin = async (role: RoleId, password: string) => {
+    const res = await apiClient.login(role, password);
+    if (!res.ok || !res.data) {
+      showToast('error', res.error?.message ?? 'Sign-in failed.');
+      return;
+    }
+    setActorRole(res.data.role);
+    setIsAuthenticated(true);
+    setWorkspace(null);
+    await fetchWorkspace(res.data.role);
+    showToast('ok', `Signed in as ${res.data.role}.`);
+  };
+
+  const handleLogout = async () => {
+    const res = await apiClient.logout();
+    if (!res.ok) {
+      showToast('error', res.error?.message ?? 'Sign-out failed.');
+      return;
+    }
+    setIsAuthenticated(false);
+    setWorkspace(null);
+    setActivePlan(null);
+    setIsRailOpen(false);
+    setApiError('Sign in to load the workspace.');
   };
 
   const runPlan = async (
@@ -191,6 +251,7 @@ export function App() {
   ) => {
     const activeExecRole = options.roleOverride ?? actorRole;
     setIsExecuting(true);
+    setPendingApproval(undefined);
     setPaymentActionFeedback(null);
     setExportError(null);
     try {
@@ -212,6 +273,7 @@ export function App() {
       if (outcome.snapshotId) {
         setLastSnapshotId(outcome.snapshotId);
       }
+      setPendingApproval(outcome.pendingApproval);
 
       const verifiedCount = outcome.plan.steps.filter((s) => s.verification?.passed).length;
       setPs05Progress((prev) => ({
@@ -236,7 +298,43 @@ export function App() {
       }));
 
       showToast(
-        outcome.status === 'blocked' || outcome.status === 'failed' ? 'error' : 'ok',
+        outcome.status === 'blocked' || outcome.status === 'failed' || outcome.status === 'rejected' ||
+          outcome.status === 'pending_approval'
+          ? 'error'
+          : 'ok',
+        outcome.summary
+      );
+    } finally {
+      setIsExecuting(false);
+    }
+  };
+
+  const handleApprovalDecision = async (approved: boolean) => {
+    if (!activePlan || !pendingApproval) return;
+    setIsExecuting(true);
+    try {
+      const decision = approved
+        ? await apiClient.approveWorkflow(actorRole, activePlan.id)
+        : await apiClient.rejectWorkflow(actorRole, activePlan.id);
+      if (!decision.ok || !decision.data) {
+        showToast('error', decision.error?.message ?? 'Workflow approval decision failed.');
+        return;
+      }
+      const outcome = await observeWorkflowRun(decision.data.run, actorRole, {
+        getUIState: () => uiStateRef.current,
+        applyUIState,
+        setActiveReport: (report) => setActiveReport(report),
+        setAuditVerifyBanner: (result) => setAuditVerifyBanner(result),
+        refreshWorkspace: () => fetchWorkspace(actorRole),
+        onStepUpdate: (plan) => setActivePlan(plan),
+        onHighlightSection: (section) => setHighlightSection(section),
+      });
+      setPendingApproval(outcome.pendingApproval);
+      if (outcome.snapshotId) setLastSnapshotId(outcome.snapshotId);
+      showToast(
+        outcome.status === 'failed' || outcome.status === 'blocked' || outcome.status === 'rejected'
+          ? 'error'
+          : 'ok',
         outcome.summary
       );
     } finally {
@@ -252,7 +350,7 @@ export function App() {
   }) => {
     const targetRole = config.role ?? actorRole;
     if (config.role && config.role !== actorRole) {
-      setActorRole(config.role);
+      await handleRoleChange(config.role);
     }
     if (config.chaos !== undefined) {
       await handleChangeChaos(config.chaos);
@@ -353,11 +451,19 @@ export function App() {
     paymentId: string
   ) => {
     setPaymentActionFeedback(null);
+    if (action === 'retry' || action === 'refund') {
+      const prompt =
+        action === 'retry'
+          ? `Find why payment ${paymentId} failed and retry it`
+          : `Find why payment ${paymentId} failed and refund it`;
+      setIntentInput(prompt);
+      const plan = await compileIntent(prompt);
+      if (plan && !plan.parsed.clarification) await runPlan(plan);
+      return;
+    }
     let res;
     if (action === 'diagnose') res = await apiClient.diagnosePayment(actorRole, paymentId);
-    else if (action === 'retry') res = await apiClient.retryPayment(actorRole, paymentId);
-    else if (action === 'flag') res = await apiClient.flagPayments(actorRole, [paymentId]);
-    else res = await apiClient.refundPayment(actorRole, paymentId);
+    else res = await apiClient.flagPayments(actorRole, [paymentId]);
 
     if (!res.ok) {
       const msg = res.error?.message ?? `Action "${action}" rejected (HTTP ${res.status}).`;
@@ -372,28 +478,6 @@ export function App() {
         ? (res.data as { snapshotId?: string }).snapshotId
         : undefined;
     if (snap) setLastSnapshotId(snap);
-
-    const auditResult = await apiClient.recordAudit(actorRole, {
-      intentText: `Manual UI action: ${action} on ${paymentId}`,
-      actionType: 'manual_action',
-      summary: `Executed manual ${action} on ${paymentId} via Payments Forensics panel.`,
-      status: 'success',
-      permissionsChecked: [`payments:${action}`],
-      stateDiff: { before: { paymentId }, after: { action, paymentId } },
-      durationMs: 28,
-      replayable: false,
-      snapshotId: snap,
-    });
-
-    if (!auditResult.ok) {
-      const message = `Action "${action}" succeeded, but its audit record could not be saved: ${
-        auditResult.error?.message ?? 'audit service unavailable'
-      }`;
-      setPaymentActionFeedback({ type: 'error', message });
-      showToast('error', message);
-      await fetchWorkspace(actorRole);
-      return;
-    }
 
     const okMsg = `Successfully executed "${action}" on ${paymentId}.`;
     setPaymentActionFeedback({ type: 'ok', message: okMsg });
@@ -414,32 +498,7 @@ export function App() {
         return;
       }
       setActiveReport(res.data.report);
-      const audit = await apiClient.recordAudit(actorRole, {
-        intentText: `Manual UI action: generate ${period} report`,
-        actionType: 'manual_action',
-        summary: `Generated a ${period} financial report from the Payments Ledger view.`,
-        status: 'success',
-        permissionsChecked: ['reports:generate'],
-        stateDiff: {
-          before: { reportPeriod: uiStateRef.current.reportPeriod },
-          after: {
-            reportId: res.data.report.id,
-            reportPeriod: res.data.report.period,
-            transactionCount: res.data.report.transactionCount,
-          },
-        },
-        durationMs: 0,
-        replayable: false,
-      });
       await fetchWorkspace(actorRole);
-      if (!audit.ok) {
-        const message = `Report generated, but its audit record could not be saved: ${
-          audit.error?.message ?? 'audit service unavailable'
-        }`;
-        setExportError(message);
-        showToast('error', message);
-        return;
-      }
       showToast('ok', `Compiled report for ${res.data.report.periodLabel}.`);
     } finally {
       setIsGeneratingReport(false);
@@ -456,44 +515,13 @@ export function App() {
       await fetchWorkspace(actorRole);
       return;
     }
-    const audit = await apiClient.recordAudit(actorRole, {
-      intentText: `Manual UI action: export ${uiState.reportPeriod} report as ${format.toUpperCase()}`,
-      actionType: 'manual_action',
-      summary: `Exported the ${uiState.reportPeriod} financial report as ${format.toUpperCase()}.`,
-      status: 'success',
-      permissionsChecked: ['reports:export'],
-      stateDiff: {
-        before: { reportPeriod: uiState.reportPeriod },
-        after: { exportedFormat: format },
-      },
-      durationMs: 0,
-      replayable: false,
-    });
     await fetchWorkspace(actorRole);
-    if (!audit.ok) {
-      const msg = `Report downloaded, but its audit record could not be saved: ${
-        audit.error?.message ?? 'audit service unavailable'
-      }`;
-      setExportError(msg);
-      showToast('error', msg);
-      return;
-    }
     showToast('ok', `Downloaded verified ${format.toUpperCase()} report.`);
   };
 
   const handleRollbackSnapshot = async (snapshotId: string) => {
-    const res = await apiClient.rollbackSnapshot(actorRole, snapshotId);
-    if (!res.ok) {
-      const msg = res.error?.message ?? 'Rollback denied by RBAC policy.';
-      setPaymentActionFeedback({ type: 'error', message: msg });
-      showToast('error', msg);
-      return;
-    }
-    if (res.data) {
-      setWorkspace(res.data.workspace);
-      setLastSnapshotId(undefined);
-      showToast('ok', `Ledger cleanly rolled back to snapshot ${snapshotId}.`);
-    }
+    const plan = await compileIntent(`Rollback last workflow snapshot ${snapshotId}`);
+    if (plan && !plan.parsed.clarification) await runPlan(plan);
   };
 
   return (
@@ -513,7 +541,11 @@ export function App() {
 
       <TopControlBar
         actorRole={actorRole}
+        isAuthenticated={isAuthenticated}
+        demoLoginEnabled={demoLoginEnabled}
         onChangeRole={handleRoleChange}
+        onLogin={(role, password) => void handleLogin(role, password)}
+        onLogout={() => void handleLogout()}
         chaosMode={chaosMode}
         onChangeChaos={handleChangeChaos}
         auditChainValid={workspace?.auditChainValid ?? true}
@@ -699,6 +731,7 @@ export function App() {
                 <WorkflowExecutionRail
                   plan={activePlan}
                   actorRole={actorRole}
+                  pendingApproval={pendingApproval}
                   isExecuting={isExecuting}
                   lastSnapshotId={lastSnapshotId}
                   onExecuteFull={() => activePlan && void runPlan(activePlan)}
@@ -709,6 +742,8 @@ export function App() {
                   onRollbackLast={() =>
                     lastSnapshotId && void handleRollbackSnapshot(lastSnapshotId)
                   }
+                  onApprove={() => void handleApprovalDecision(true)}
+                  onReject={() => void handleApprovalDecision(false)}
                 />
               </div>
             </div>

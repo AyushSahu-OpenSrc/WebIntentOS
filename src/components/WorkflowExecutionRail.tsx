@@ -12,17 +12,20 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ACTORS } from '../../shared/rbac.ts';
-import type { RoleId, WorkflowPlan, WorkflowStepStatus } from '../../shared/types.ts';
+import type { RoleId, WorkflowPlan, WorkflowRun, WorkflowStepStatus } from '../../shared/types.ts';
 
 interface WorkflowExecutionRailProps {
   plan: WorkflowPlan | null;
   actorRole: RoleId;
+  pendingApproval?: WorkflowRun['pendingApproval'];
   isExecuting: boolean;
   lastSnapshotId?: string;
   onExecuteFull: () => void;
   onExecuteSafeOnly: () => void;
   onEscalateRole: (role: RoleId) => void;
   onRollbackLast: () => void;
+  onApprove: () => void;
+  onReject: () => void;
 }
 
 const STATUS_BADGE: Record<
@@ -34,6 +37,12 @@ const STATUS_BADGE: Record<
     classes:
       'border-slate-300/60 bg-slate-500/10 text-slate-600 dark:border-slate-700 dark:text-slate-300',
     icon: Clock,
+  },
+  pending_approval: {
+    label: 'NEEDS APPROVAL',
+    classes:
+      'border-violet-400/50 bg-violet-500/15 text-violet-800 dark:text-violet-200',
+    icon: ShieldAlert,
   },
   running: {
     label: 'EXECUTING',
@@ -88,12 +97,15 @@ const STATUS_BADGE: Record<
 export function WorkflowExecutionRail({
   plan,
   actorRole,
+  pendingApproval,
   isExecuting,
   lastSnapshotId,
   onExecuteFull,
   onExecuteSafeOnly,
   onEscalateRole,
   onRollbackLast,
+  onApprove,
+  onReject,
 }: WorkflowExecutionRailProps) {
   if (!plan) {
     return (
@@ -105,8 +117,8 @@ export function WorkflowExecutionRail({
           </div>
           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
             Enter a goal in the command bar above or select a scenario chip. WebIntentOS compiles
-            your goal into a verified state-mutating pipeline, checks RBAC policies on both client
-            and server, and seals an immutable SHA-256 trail.
+            your goal into a server-validated state-mutating pipeline and records a tamper-evident
+            SHA-256 chain inside the demo store.
           </p>
           <div className="glass-subcard rounded-2xl p-4 text-xs text-slate-600 space-y-2 dark:text-slate-300">
             <div className="font-display font-bold text-slate-900 dark:text-white">
@@ -318,6 +330,44 @@ export function WorkflowExecutionRail({
             </button>
           )}
         </div>
+      )}
+
+      {pendingApproval && (
+        <section className="rounded-2xl border border-violet-400/50 bg-violet-500/10 p-3.5 text-xs text-violet-950 dark:text-violet-100">
+          <div className="font-semibold">Approval required for {pendingApproval.requiredPermission}</div>
+          <div className="mt-1 text-[11px] opacity-80">
+            Requested by {pendingApproval.requestedBy} at {new Date(pendingApproval.requestedAt).toLocaleTimeString()}.
+            No action is executed until approval.
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <pre className="overflow-auto rounded-lg bg-white/60 p-2 text-[10px] dark:bg-slate-950/50">
+              Before: {JSON.stringify(pendingApproval.preview.before, null, 2)}
+            </pre>
+            <pre className="overflow-auto rounded-lg bg-white/60 p-2 text-[10px] dark:bg-slate-950/50">
+              After: {JSON.stringify(pendingApproval.preview.after, null, 2)}
+            </pre>
+          </div>
+          {ACTORS[actorRole].permissions.includes(pendingApproval.requiredPermission) && (
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                disabled={isExecuting}
+                onClick={onApprove}
+                className="rounded-full bg-emerald-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50"
+              >
+                Approve & Execute
+              </button>
+              <button
+                type="button"
+                disabled={isExecuting}
+                onClick={onReject}
+                className="rounded-full border border-rose-400/50 px-3 py-1.5 font-semibold text-rose-800 dark:text-rose-200 disabled:opacity-50"
+              >
+                Reject
+              </button>
+            </div>
+          )}
+        </section>
       )}
 
       <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
