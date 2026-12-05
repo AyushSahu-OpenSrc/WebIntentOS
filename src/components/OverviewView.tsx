@@ -102,22 +102,19 @@ export function OverviewView({
     >
       {/* Executive Spotlight Banner */}
       <div className="hero-spotlight relative overflow-hidden rounded-3xl p-6 text-white sm:p-7">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-52 w-52 rounded-full bg-indigo-500/20 blur-3xl" />
-
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="flex items-center gap-5">
             <IntentStatusRing settledPct={settledPct} active={isExecuting} />
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-sky-200">
                 <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                Intent-Native Operations Control Plane
+                Operational workspace
               </div>
               <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
-                NexusOps Financial & Hardware Command
+                Operations overview
               </h1>
               <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-                Type what you need in plain language above or manage workflows manually below. Every
-                action runs through RBAC policy validation, state verification, and SHA-256 auditing.
+                Payment, catalog, report, and audit workflows in one verified workspace.
               </p>
             </div>
           </div>
@@ -138,8 +135,8 @@ export function OverviewView({
               onClick={() => onTriggerIntent("Prepare report using last month's data and export CSV")}
               className="rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-left transition hover:-translate-y-0.5 hover:bg-white/15"
             >
-              <div className="text-sm font-semibold text-white">November Report</div>
-              <div className="mt-0.5 text-xs text-emerald-300">Compile + CSV →</div>
+              <div className="text-sm font-semibold text-white">Last month report</div>
+              <div className="mt-0.5 text-xs text-emerald-300">Compile report + CSV →</div>
             </button>
           </div>
         </div>
