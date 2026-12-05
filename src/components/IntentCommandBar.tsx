@@ -100,18 +100,25 @@ export function IntentCommandBar({
 
   return (
     <section className="command-section mx-auto max-w-[1680px] px-4 pt-5 sm:px-6" aria-label="Intent workflow">
-      <div className="command-panel glass-panel rounded-3xl p-4 sm:p-5 space-y-3.5 transition-all duration-300">
+      <div className="command-panel glass-panel transition-all duration-300">
+        <div className="command-heading">
+          <div>
+            <p className="command-eyebrow">Intent workspace</p>
+            <h2>What would you like to accomplish?</h2>
+          </div>
+          <span className="command-shortcut" aria-hidden="true">
+            <span>Ctrl / ⌘</span> K
+          </span>
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             onCompileAndRun();
           }}
-          className="flex flex-col gap-2.5 lg:flex-row lg:items-center"
+          className="command-form"
         >
-          <div className="command-input glass-subcard relative flex-1 rounded-full transition-all focus-within:border-indigo-500 focus-within:ring-4 focus-within:ring-indigo-500/12">
-            <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center">
-              <Terminal className="h-4 w-4 text-indigo-600 dark:text-cyan-400" />
-            </div>
+          <div className="command-input glass-subcard">
+            <Terminal aria-hidden="true" className="command-input-icon" />
             <input
               ref={inputRef}
               id="intent-input"
@@ -119,64 +126,52 @@ export function IntentCommandBar({
               value={input}
               onChange={(e) => onChangeInput(e.target.value)}
               aria-label="Describe the outcome you want"
-              placeholder='What do you need to do? Try “Compare 3 products under ₹10,000”'
-              className="w-full bg-transparent py-3 pl-11 pr-20 text-sm font-medium text-slate-900 placeholder-slate-400 outline-none dark:text-white dark:placeholder-slate-500"
+              placeholder='For example, “Find why payment PAY-8942 failed”'
+              className="command-input-field"
             />
-            <kbd className="pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded-full border border-slate-300/70 bg-slate-100/80 px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-500 sm:inline-block dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
-              Ctrl+K
-            </kbd>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="command-actions">
             <button
               type="button"
               onClick={() => onCompile()}
               disabled={isCompiling || isExecuting || !input.trim()}
-              className="glass-subcard inline-flex items-center gap-1.5 rounded-full px-4 py-3 text-xs font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-400/60 disabled:pointer-events-none disabled:opacity-40 dark:text-slate-200"
+              className="command-button command-button-plan"
+              title="Plan workflow"
             >
-              <Wand2 className="h-3.5 w-3.5 text-indigo-600 dark:text-cyan-400" />
-              Plan workflow
+              <Wand2 aria-hidden="true" />
+              <span>Plan workflow</span>
             </button>
             <button
               type="submit"
               disabled={isCompiling || isExecuting || !input.trim()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-5 py-3 text-xs font-semibold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-indigo-600 disabled:pointer-events-none disabled:opacity-40 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+              className="command-button command-button-run"
+              title="Run workflow"
             >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              {isExecuting ? 'Running…' : 'Run workflow'}
+              <Play aria-hidden="true" />
+              <span>{isExecuting ? 'Running…' : 'Run workflow'}</span>
             </button>
             <button
               type="button"
               onClick={onToggleRail}
-              className={`glass-subcard inline-flex items-center gap-1.5 rounded-full px-3.5 py-3 text-xs font-semibold transition ${
+              className={`command-button command-button-rail ${
                 isRailOpen
-                  ? 'border-indigo-400/60 text-indigo-700 dark:text-cyan-300'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                  ? 'is-active'
+                  : ''
               }`}
-              title={isRailOpen ? 'Expand dashboard to full width' : 'Open execution plan panel'}
+              title={isRailOpen ? 'Close execution plan panel' : 'Open execution plan panel'}
+              aria-label={isRailOpen ? 'Close execution plan panel' : 'Open execution plan panel'}
+              aria-pressed={isRailOpen}
             >
-              {isRailOpen ? (
-                <>
-                  <PanelRightClose className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Full Dashboard</span>
-                </>
-              ) : (
-                <>
-                  <PanelRightOpen className="h-3.5 w-3.5" />
-                  <span>
-                    Plan{activePlan ? ` (${activePlan.steps.length})` : ''}
-                  </span>
-                </>
-              )}
+              {isRailOpen ? <PanelRightClose aria-hidden="true" /> : <PanelRightOpen aria-hidden="true" />}
+              <span>Execution plan{activePlan ? ` · ${activePlan.steps.length}` : ''}</span>
             </button>
           </div>
         </form>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Try a scenario
-            </span>
+        <div className="scenario-row">
+          <span className="scenario-heading">Try a scenario</span>
+          <div className="scenario-rail" role="group" aria-label="Example workflow scenarios">
             {DEMO_SCENARIOS.map((sc) => (
               <button
                 key={sc.label}
@@ -185,26 +180,29 @@ export function IntentCommandBar({
                   onChangeInput(sc.prompt);
                   onCompile(sc.prompt);
                 }}
-                className="glass-subcard group inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-slate-700 transition-all duration-150 hover:-translate-y-0.5 hover:border-indigo-400/60 hover:text-indigo-700 dark:text-slate-300 dark:hover:text-cyan-300"
+                className="scenario-chip"
               >
+                <span className="scenario-tag">{sc.tag}</span>
                 <span>{sc.label}</span>
               </button>
             ))}
           </div>
-
-          {activePlan && activePlan.steps.length > 0 && !clarification && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/35 bg-cyan-500/10 px-3 py-1 text-xs">
-              <span className="font-mono text-slate-500 dark:text-slate-300">
-                Manual: {activePlan.parsed.traditionalManualSteps} clicks
-              </span>
-              <ArrowRight className="h-3 w-3 text-cyan-500" />
-              <span className="font-semibold text-cyan-700 dark:text-cyan-300">
-                WebIntentOS: {activePlan.steps.length} verified steps (~
-                {activePlan.parsed.estimatedTimeSavedSec}s saved)
-              </span>
-            </div>
-          )}
         </div>
+
+        {activePlan && activePlan.steps.length > 0 && !clarification && (
+          <div className="command-plan-summary">
+            <span>
+              Manual: <strong>{activePlan.parsed.traditionalManualSteps} clicks</strong>
+            </span>
+            <ArrowRight aria-hidden="true" />
+            <span>
+              WebIntentOS: <strong>{activePlan.steps.length} verified steps</strong>
+              <span className="command-time-saved">
+                (~{activePlan.parsed.estimatedTimeSavedSec}s saved)
+              </span>
+            </span>
+          </div>
+        )}
 
         {clarification && (
           <div className="animate-view-enter rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 backdrop-blur-md">

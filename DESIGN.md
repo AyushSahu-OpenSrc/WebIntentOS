@@ -6,7 +6,7 @@ WebIntentOS is an operational console for reviewers and finance/operations teams
 
 ## Direction
 
-Use a precise, restrained control-room aesthetic: dark slate canvas by default, quiet neutral surfaces, and a single blue-indigo action accent. Use glass only for the command surface, shell chrome, and transient overlays. Tables and logs remain opaque for legibility. The Resolve-AI reference contributes its clear left-aligned hierarchy, compact navigation, and neutral blue enterprise chrome without copying its page-specific branding.
+Use a precise, restrained control-room aesthetic: dark slate canvas by default, quiet neutral surfaces, and a single blue-indigo action accent. Use glass for the command surface, shell chrome, metric cards, and transient overlays; keep tables and logs opaque for legibility. The glass treatment uses a soft layered background, 16–22px blur, a crisp hairline edge, and restrained shadow rather than a glow. The Resolve-AI reference contributes its clear left-aligned hierarchy, compact navigation, and neutral blue enterprise chrome without copying its page-specific branding.
 
 ## Tokens
 
@@ -35,7 +35,7 @@ Light mode uses the same roles with paper-white canvas and dark slate text. Colo
 ## Layout and motion
 
 - Desktop: 224px navigation rail, sticky top control bar, flexible work area, and the existing workflow rail when a plan is open.
-- Mobile: compact bottom navigation and stacked content; no fixed-width tables or horizontal page overflow.
+- Mobile: compact bottom navigation, horizontally scrollable scenario shortcuts, a two-action command row, and two-column metric cards; no fixed-width tables or horizontal page overflow.
 - The signed-out view is a dedicated login screen. A failed session check shows a server-unavailable state; a valid unauthenticated session shows login. Neither is described as the other.
 - Use 150-200ms transitions only for interaction feedback and workflow state changes. Respect reduced motion and show visible keyboard focus.
 - Glass uses 16px blur, a subtle border, and a solid fallback. Dense data surfaces remain opaque.
@@ -46,3 +46,8 @@ Light mode uses the same roles with paper-white canvas and dark slate text. Colo
 - No glass treatment on dense tables or audit content.
 - No new chart, animation, or component-library dependency.
 - No changes to API contracts, authorization rules, workflow execution, or intent compilation.
+
+## Design references
+
+- [Vyre design system](https://github.com/gapra/vyre): `packages/skill/SKILL.md`, `references/styles/glassmorphism.md`, and `references/styles/mobile-first.md`. Applied its guidance to keep glass surfaces selective, keep dense data opaque, use blur and crisp borders, and preserve thumb-friendly mobile targets.
+- [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill): supplementary UI pattern reference.

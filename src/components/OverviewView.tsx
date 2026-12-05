@@ -1,9 +1,11 @@
 import {
+  Activity,
   AlertTriangle,
   ArrowUpRight,
   BarChart3,
   Box,
   CheckCircle2,
+  CreditCard,
   History,
   ShieldCheck,
 } from 'lucide-react';
@@ -11,9 +13,7 @@ import { formatINR } from '../../shared/format.ts';
 import type { AppView, AuditEntry, Payment, Product } from '../../shared/types.ts';
 import {
   type DonutSlice,
-  IntentStatusRing,
   PaymentHealthDonut,
-  RadialGaugeRing,
 } from './CircularTelemetry.tsx';
 
 interface OverviewViewProps {
@@ -50,12 +50,11 @@ export function OverviewView({
   const refundedVolume = sumBy('refunded');
   const totalVolume = Math.max(1, settledVolume + failedVolume + flaggedVolume + refundedVolume);
 
-  const settledPct = Math.round((settledVolume / totalVolume) * 100);
   const failedPayments = payments.filter(
     (p) => p.status === 'failed' || p.status === 'flagged'
   );
   const atRiskVolume = failedVolume + flaggedVolume;
-  const riskPct = Math.round((atRiskVolume / totalVolume) * 100);
+  const categoryCount = new Set(products.map((product) => product.category)).size;
 
   const donutSlices: DonutSlice[] = [
     {
@@ -96,156 +95,87 @@ export function OverviewView({
 
   return (
     <div
-      className={`animate-view-enter space-y-6 ${
+      className={`overview-page animate-view-enter ${
         highlightSection === 'view:overview' ? 'intent-active-ring rounded-3xl' : ''
       }`}
     >
-      {/* Executive Spotlight Banner */}
-      <div className="hero-spotlight relative overflow-hidden rounded-3xl p-6 text-white sm:p-7">
-        <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div className="flex items-center gap-5">
-            <IntentStatusRing settledPct={settledPct} active={isExecuting} />
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-sky-200">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                Operational workspace
-              </div>
-              <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
-                Operations overview
-              </h1>
-              <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-                Payment, catalog, report, and audit workflows in one verified workspace.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid shrink-0 grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() =>
-                onTriggerIntent('Compare AeroDock Pro X4, NovaSlate Compute S2, and VaultEdge HSM-9')
-              }
-              className="rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-left transition hover:-translate-y-0.5 hover:bg-white/15"
-            >
-              <div className="text-sm font-semibold text-white">Compare Hardware</div>
-              <div className="mt-0.5 text-xs text-sky-300">Open 3-SKU Matrix →</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onTriggerIntent("Prepare report using last month's data and export CSV")}
-              className="rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-left transition hover:-translate-y-0.5 hover:bg-white/15"
-            >
-              <div className="text-sm font-semibold text-white">Last month report</div>
-              <div className="mt-0.5 text-xs text-emerald-300">Compile report + CSV →</div>
-            </button>
-          </div>
+      <header className="overview-heading">
+        <div>
+          <p className="overview-eyebrow">Workspace / Operations</p>
+          <h1>Operations overview</h1>
+          <p>Payment health, catalog activity, and workflow integrity at a glance.</p>
         </div>
-      </div>
+        <div className="overview-heading-status">
+          <span className={`overview-live-status${isExecuting ? ' is-running' : ''}`}>
+            <Activity aria-hidden="true" size={15} />
+            {isExecuting ? 'Workflow running' : 'Workspace active'}
+          </span>
+          <span className={`overview-integrity${auditChainValid ? '' : ' is-invalid'}`}>
+            {auditChainValid
+              ? <CheckCircle2 aria-hidden="true" size={15} />
+              : <AlertTriangle aria-hidden="true" size={15} />}
+            {auditChainValid ? 'Audit verified' : 'Integrity alert'}
+          </span>
+        </div>
+      </header>
 
-      {/* 4 Large Spacious Circular KPI Dials */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="overview-metrics" aria-label="Workspace metrics">
         <button
           type="button"
           onClick={() => onNavigatePaymentsWithFilter('succeeded')}
-          className="glass-panel group flex flex-col items-center rounded-3xl p-6 text-center transition-all duration-200 hover:-translate-y-1 hover:border-emerald-300 dark:hover:border-emerald-500/40"
+          className="overview-metric is-success"
         >
-          <span className="mb-3 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-            Settled Revenue
+          <span className="overview-metric-top">
+            <span className="overview-metric-icon"><CreditCard aria-hidden="true" /></span>
+            <ArrowUpRight aria-hidden="true" className="overview-metric-arrow" />
           </span>
-          <RadialGaugeRing
-            percent={settledPct}
-            centerPrimary={`${settledPct}%`}
-            centerSecondary="Settled"
-            gradientFrom="#10b981"
-            gradientTo="#06b6d4"
-            size={152}
-          />
-          <div className="mt-3.5 flex items-center gap-1 font-display text-2xl font-bold text-slate-900 tabular-nums dark:text-white">
-            <span>{formatINR(settledVolume)}</span>
-            <ArrowUpRight className="h-4 w-4 text-emerald-600 opacity-0 transition group-hover:opacity-100" />
-          </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {countBy('succeeded')} settled transactions
-          </div>
+          <span className="overview-metric-label">Settled revenue</span>
+          <strong>{formatINR(settledVolume)}</strong>
+          <span className="overview-metric-detail">{countBy('succeeded')} settled transactions</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigatePaymentsWithFilter('failed')}
-          className="glass-panel group flex flex-col items-center rounded-3xl p-6 text-center transition-all duration-200 hover:-translate-y-1 hover:border-rose-300 dark:hover:border-rose-500/40"
+          className="overview-metric is-danger"
         >
-          <span className="mb-3 rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
-            At-Risk Exceptions
+          <span className="overview-metric-top">
+            <span className="overview-metric-icon"><AlertTriangle aria-hidden="true" /></span>
+            <ArrowUpRight aria-hidden="true" className="overview-metric-arrow" />
           </span>
-          <RadialGaugeRing
-            percent={riskPct}
-            centerPrimary={`${riskPct}%`}
-            centerSecondary="At Risk"
-            gradientFrom="#f43f5e"
-            gradientTo="#f59e0b"
-            size={152}
-          />
-          <div className="mt-3.5 flex items-center gap-1.5 font-display text-2xl font-bold text-rose-600 tabular-nums dark:text-rose-300">
-            <span>{formatINR(atRiskVolume)}</span>
-            <AlertTriangle className="h-4 w-4 text-rose-500" />
-          </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {failedPayments.length} failed or flagged items
-          </div>
+          <span className="overview-metric-label">At-risk payments</span>
+          <strong>{formatINR(atRiskVolume)}</strong>
+          <span className="overview-metric-detail">{failedPayments.length} failed or flagged</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('catalog')}
-          className="glass-panel group flex flex-col items-center rounded-3xl p-6 text-center transition-all duration-200 hover:-translate-y-1 hover:border-indigo-300 dark:hover:border-indigo-500/40"
+          className="overview-metric is-accent"
         >
-          <span className="mb-3 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-            Hardware Catalog
+          <span className="overview-metric-top">
+            <span className="overview-metric-icon"><Box aria-hidden="true" /></span>
+            <ArrowUpRight aria-hidden="true" className="overview-metric-arrow" />
           </span>
-          <RadialGaugeRing
-            percent={88}
-            centerPrimary={`${products.length}`}
-            centerSecondary="Active SKUs"
-            gradientFrom="#4f46e5"
-            gradientTo="#8b5cf6"
-            size={152}
-          />
-          <div className="mt-3.5 flex items-center gap-1 font-display text-2xl font-bold text-slate-900 dark:text-white">
-            <span>5 Categories</span>
-            <ArrowUpRight className="h-4 w-4 text-indigo-600 opacity-0 transition group-hover:opacity-100" />
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-            {formatINR(Math.min(...products.map((p) => p.price)))} –{' '}
-            {formatINR(Math.max(...products.map((p) => p.price)))}
-          </div>
+          <span className="overview-metric-label">Hardware catalog</span>
+          <strong>{products.length} products</strong>
+          <span className="overview-metric-detail">{categoryCount} product categories</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('audit')}
-          className="glass-panel group flex flex-col items-center rounded-3xl p-6 text-center transition-all duration-200 hover:-translate-y-1 hover:border-sky-300 dark:hover:border-sky-500/40"
+          className={`overview-metric${auditChainValid ? ' is-success' : ' is-danger'}`}
         >
-          <span className="mb-3 rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
-            Audit Integrity
+          <span className="overview-metric-top">
+            <span className="overview-metric-icon"><ShieldCheck aria-hidden="true" /></span>
+            <ArrowUpRight aria-hidden="true" className="overview-metric-arrow" />
           </span>
-          <RadialGaugeRing
-            percent={auditChainValid ? 100 : 35}
-            centerPrimary={auditChainValid ? '100%' : 'Alert'}
-            centerSecondary="SHA-256"
-            gradientFrom="#0284c7"
-            gradientTo="#10b981"
-            size={152}
-          />
-          <div className="mt-3.5 flex items-center gap-1.5 font-display text-2xl font-bold text-slate-900 tabular-nums dark:text-white">
-            <span>{auditTrail.length} Entries</span>
-            <ShieldCheck className="h-5 w-5 text-sky-600 dark:text-sky-400" />
-          </div>
-          <div className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>{auditChainValid ? 'Hash Chain Verified' : 'Integrity Alert'}</span>
-          </div>
+          <span className="overview-metric-label">Audit trail</span>
+          <strong>{auditTrail.length} entries</strong>
+          <span className="overview-metric-detail">{auditChainValid ? 'Hash chain verified' : 'Integrity alert'}</span>
         </button>
-      </div>
+      </section>
 
       {/* Main Middle Analytics Row */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
