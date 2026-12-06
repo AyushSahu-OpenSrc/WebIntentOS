@@ -64,7 +64,7 @@ const encode = (output, scale, crf, maxRate) => {
   const videoFilter = `[0:v]setpts=PTS*${sourceDuration}/240,fps=30,${scale ? `${scale},` : ''}${subtitleFilter},format=yuv420p[v]`;
   const result = spawnSync(ffmpeg, [
     '-hide_banner', '-y', '-i', recording, '-i', narration,
-    '-filter_complex', `${videoFilter};[1:a]loudnorm=I=-14:TP=-1.5:LRA=11,apad,atrim=duration=240,afade=t=out:st=237:d=3[a]`,
+    '-filter_complex', `${videoFilter};[1:a]volume=1.8,loudnorm=I=-14:TP=-1.5:LRA=11,apad,atrim=duration=240,afade=t=out:st=237:d=3[a]`,
     '-map', '[v]', '-map', '[a]', '-t', '240',
     '-c:v', 'libx264', '-preset', 'slow', '-crf', String(crf),
     '-maxrate', maxRate, '-bufsize', '8M',
