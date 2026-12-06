@@ -50,6 +50,7 @@ export function ReportsView({
             <button
               key={opt.value}
               type="button"
+              data-testid={`report-period-${opt.value}`}
               onClick={() => onChangePeriodAndGenerate(opt.value)}
               className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                 period === opt.value
@@ -74,6 +75,7 @@ export function ReportsView({
           </button>
           <button
             type="button"
+            data-testid="export-csv"
             disabled={!report}
             onClick={() => onExport('csv')}
             className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-500 disabled:opacity-40"

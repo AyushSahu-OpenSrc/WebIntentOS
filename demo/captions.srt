@@ -1,0 +1,143 @@
+1
+00:00:00,000 --> 00:00:07,000
+Hi, and welcome to WebIntentOS, an intent-based operations demo.
+
+2
+00:00:07,000 --> 00:00:14,000
+People think in goals, not menus and filters.
+
+3
+00:00:14,000 --> 00:00:20,000
+Describe the goal; the app plans and verifies.
+
+4
+00:00:20,000 --> 00:00:27,000
+Compare three products, without silently guessing.
+
+5
+00:00:27,000 --> 00:00:34,000
+The workflow pauses and asks me to choose.
+
+6
+00:00:34,000 --> 00:00:41,000
+Now the catalog compares price, performance, latency and value.
+
+7
+00:00:41,000 --> 00:00:48,000
+Each workflow step and verification is visible.
+
+8
+00:00:48,000 --> 00:00:55,000
+Operations Analyst · refund permission denied
+
+9
+00:00:55,000 --> 00:01:02,000
+Diagnose and refund PAY-8942 as an analyst.
+
+10
+00:01:02,000 --> 00:01:09,000
+The pre-flight gate blocks the refund permission.
+
+11
+00:01:09,000 --> 00:01:16,000
+The permitted diagnosis still shows its gateway trace.
+
+12
+00:01:16,000 --> 00:01:23,000
+The server checks permissions; the browser cannot bypass them.
+
+13
+00:01:23,000 --> 00:01:30,000
+Diagnostic steps run; refund remains blocked.
+
+14
+00:01:30,000 --> 00:01:37,000
+Finance Lead · seeded demo role
+
+15
+00:01:37,000 --> 00:01:44,000
+Preview the proposed refund before approval.
+
+16
+00:01:44,000 --> 00:01:51,000
+This application-level approval is not a second identity.
+
+17
+00:01:51,000 --> 00:01:58,000
+Approve; the server applies and verifies the refund.
+
+18
+00:01:58,000 --> 00:02:05,000
+PAY-8942 moves from failed to refunded.
+
+19
+00:02:05,000 --> 00:02:10,000
+Expected and actual state agree.
+
+20
+00:02:10,000 --> 00:02:16,000
+Injected 503 · bounded retry · recovered
+
+21
+00:02:16,000 --> 00:02:22,000
+A persistent 500 blocks diagnosis before a change.
+
+22
+00:02:22,000 --> 00:02:28,000
+After reset, verification drift follows a successful flag.
+
+23
+00:02:28,000 --> 00:02:34,000
+The report check detects a mismatch.
+
+24
+00:02:34,000 --> 00:02:41,000
+Server restores the pre-mutation demo snapshot.
+
+25
+00:02:41,000 --> 00:02:50,000
+Rollback cannot reverse an external payment.
+
+26
+00:02:50,000 --> 00:02:56,000
+Last month’s report · verified CSV download
+
+27
+00:02:56,000 --> 00:03:05,000
+Download: nexusops-report-last_month.csv
+
+28
+00:03:05,000 --> 00:03:15,000
+One goal selected the period and exported a verified report.
+
+29
+00:03:15,000 --> 00:03:21,000
+Verify the SHA-256-linked audit entries.
+
+30
+00:03:21,000 --> 00:03:27,000
+Inspect the actor, permissions, and state changes.
+
+31
+00:03:27,000 --> 00:03:34,000
+Tamper-evident in this store, not immutable.
+
+32
+00:03:34,000 --> 00:03:40,000
+Eligible intents can be replayed.
+
+33
+00:03:40,000 --> 00:03:46,000
+Rule-based intent parsing · seeded demo roles and data
+
+34
+00:03:46,000 --> 00:03:52,000
+No real payment integration · no real payments
+
+35
+00:03:52,000 --> 00:03:56,000
+WebIntentOS · goal to verified application state
+
+36
+00:03:56,000 --> 00:04:00,000
+Explore the repository and live demo.

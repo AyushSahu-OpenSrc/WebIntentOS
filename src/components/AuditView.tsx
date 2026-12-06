@@ -40,7 +40,7 @@ export function AuditView({
         <div>
           <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-white">
             <Hash className="h-4 w-4 text-cyan-500" />
-            Immutable Hash-Chained Action Trail
+            Tamper-Evident Hash-Chained Action Trail
           </div>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Every workflow execution, RBAC gate check, recovery, and state diff is SHA-256 linked (
@@ -50,6 +50,7 @@ export function AuditView({
 
         <button
           type="button"
+          data-testid="verify-audit-chain"
           onClick={onVerifyChain}
           className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-cyan-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:scale-105"
         >

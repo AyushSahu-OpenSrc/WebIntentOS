@@ -61,9 +61,13 @@ npm start
 ## 3-Minute Hackathon Demo Script
 1. **Ambiguity & Clarification**: Click `Ambiguous Compare (Clarify)` → WebIntentOS detects missing product selection, opens the inline Clarification Picker, select 3 SKUs, and watch it navigate directly to `Catalog & Compare` and compute the Value Winner Matrix.
 2. **RBAC Pre-Flight & Safe Sub-Workflow**: Keep role on `Operations Analyst (Marcus Wu)` and run `Diagnose + Refund PAY-8942` → RBAC Gate blocks `payments:refund` (`403` enforced on server too!), then click **Run Permitted Steps Only** to diagnose root cause safely, or **Elevate to Admin** to complete the refund.
-3. **Fault Tolerance & Saga Rollback**: Switch Chaos Mode to `Transient 503 (Auto-Retry)` and run `Why PAY-8942 Failed?` → watch HTTP 503 trigger exponential retry and recover cleanly. Switch to `Persistent 500` or `Post-Condition Drift` to watch Saga Rollback restore prior state automatically.
+3. **Fault Tolerance & Saga Rollback**: Switch Chaos Mode to `Transient 503 (Auto-Retry)` and run `Why PAY-8942 Failed?` → watch HTTP 503 trigger exponential retry and recover cleanly. `Persistent 500` demonstrates fail-fast behavior before a mutation; `Post-Condition Drift` after a successful mutation demonstrates Saga Rollback restoring the prior state.
 4. **Real Data Report & CSV Export**: Run `Last Month Report + CSV` → computes November 2026 metrics directly from live payment rows and downloads a verified CSV file.
 5. **Cryptographic Audit & Time-Travel Undo**: Open `Audit & Replay` (or run `Verify Audit Chain`) → verify the SHA-256 chain, expand state diffs, and test Snapshot Rollback.
+
+## Recorded Hackathon Demo
+
+The reproducible four-minute Chromium recording, narration, captions, and video deliverables are in [`demo/`](./demo/). With Chrome/Chromium, ffmpeg, Python, and Edge TTS installed, run `npm run demo`; see [`demo/README.md`](./demo/README.md) for recording setup, output specs, and QA details.
 
 `npm start` serves the production frontend only after `npm run build` has created `dist/`. During development, use `npm run dev` so the Vite frontend and API are both running.
 

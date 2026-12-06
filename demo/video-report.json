@@ -1,0 +1,18 @@
+{
+  "durationSeconds": 240,
+  "sourceRecordingSeconds": 309.52,
+  "resolution": "1920x1080",
+  "frameRate": "30/1",
+  "sizeBytes": 14181591,
+  "sizeMegabytes": 13.52,
+  "fallback720SizeBytes": 8676221,
+  "audio": "Edge TTS narration, loudness-normalized to -14 LUFS; no background music.",
+  "captionsBurnedIn": true,
+  "qaFrames": 8,
+  "expectations": [
+    "No visible browser/API errors",
+    "No blank or cut-off screens",
+    "No unexpected exposure of secrets",
+    "Seeded demo roles/data and limits disclosed"
+  ]
+}

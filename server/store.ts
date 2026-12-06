@@ -222,7 +222,7 @@ export class WorkspaceStore {
         fail: true,
         status: 500,
         code: 'UPSTREAM_GATEWAY_DOWN',
-        message: 'Simulated persistent upstream acquirer failure (HTTP 500). Saga rollback required.',
+        message: 'Simulated persistent upstream acquirer failure (HTTP 500). No mutation was applied.',
       };
     }
     if (this.data.chaosMode === 'transient_503') {

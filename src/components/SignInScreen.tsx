@@ -101,6 +101,7 @@ export function SignInScreen({
                     <button
                       key={roleId}
                       type="button"
+                      data-testid={`quick-login-${roleId}`}
                       className="role-card"
                       onClick={async () => {
                         setError(null);

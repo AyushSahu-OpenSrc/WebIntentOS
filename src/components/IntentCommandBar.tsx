@@ -121,6 +121,7 @@ export function IntentCommandBar({
             <Terminal aria-hidden="true" className="command-input-icon" />
             <input
               ref={inputRef}
+              data-testid="intent-input"
               id="intent-input"
               type="text"
               value={input}
@@ -134,6 +135,7 @@ export function IntentCommandBar({
           <div className="command-actions">
             <button
               type="button"
+              data-testid="plan-workflow"
               onClick={() => onCompile()}
               disabled={isCompiling || isExecuting || !input.trim()}
               className="command-button command-button-plan"
@@ -144,6 +146,7 @@ export function IntentCommandBar({
             </button>
             <button
               type="submit"
+              data-testid="run-workflow"
               disabled={isCompiling || isExecuting || !input.trim()}
               className="command-button command-button-run"
               title="Run workflow"
@@ -176,6 +179,7 @@ export function IntentCommandBar({
               <button
                 key={sc.label}
                 type="button"
+                data-testid={`scenario-${sc.tag.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                 onClick={() => {
                   onChangeInput(sc.prompt);
                   onCompile(sc.prompt);

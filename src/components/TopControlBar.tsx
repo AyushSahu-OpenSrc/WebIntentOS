@@ -25,7 +25,7 @@ const ROLE_OPTIONS: RoleId[] = ['admin', 'finance_lead', 'ops_analyst', 'viewer'
 const CHAOS_OPTIONS: { value: ChaosMode; label: string }[] = [
   { value: 'none', label: 'Healthy network' },
   { value: 'transient_503', label: 'Transient 503 · auto-retry' },
-  { value: 'persistent_500', label: 'Persistent 500 · rollback' },
+  { value: 'persistent_500', label: 'Persistent 500 · fail fast' },
   { value: 'verification_drift', label: 'Post-condition drift' },
 ];
 
@@ -66,6 +66,7 @@ export function TopControlBar({
           <label className="role-switcher">
             <span className="sr-only">Quick login as demo role</span>
             <select
+              data-testid="role-switcher"
               aria-label="Quick login as demo role"
               value={actorRole}
               onChange={(event) => onChangeRole(event.target.value as RoleId)}
@@ -81,6 +82,7 @@ export function TopControlBar({
           <div className="demo-controls">
             <button
               type="button"
+              data-testid="demo-controls-toggle"
               className="toolbar-button"
               aria-label="Demo controls"
               aria-expanded={controlsOpen}
@@ -94,6 +96,7 @@ export function TopControlBar({
               <div className="demo-controls-menu">
                 <label htmlFor="chaos-mode">Failure simulation</label>
                 <select
+                  data-testid="chaos-mode"
                   id="chaos-mode"
                   value={chaosMode}
                   onChange={(event) => onChangeChaos(event.target.value as ChaosMode)}
@@ -104,6 +107,7 @@ export function TopControlBar({
                 </select>
                 <button
                   type="button"
+                  data-testid="reset-demo-data"
                   className="demo-control-action"
                   disabled={isResetting}
                   onClick={onResetWorkspace}

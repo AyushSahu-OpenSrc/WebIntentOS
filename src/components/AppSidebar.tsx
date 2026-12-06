@@ -36,6 +36,7 @@ export function AppSidebar({ activeView, onNavigate }: AppSidebarProps) {
           <button
             key={id}
             type="button"
+            data-testid={`nav-${id}`}
             className={`sidebar-link${activeView === id ? ' is-active' : ''}`}
             onClick={() => onNavigate(id)}
             aria-current={activeView === id ? 'page' : undefined}

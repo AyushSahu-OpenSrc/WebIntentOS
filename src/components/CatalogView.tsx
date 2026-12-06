@@ -104,6 +104,7 @@ export function CatalogView({
               <button
                 key={cat}
                 type="button"
+                data-testid={`catalog-filter-${cat.toLowerCase()}`}
                 onClick={() => onSetCategoryFilter(cat)}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                   categoryFilter === cat

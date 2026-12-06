@@ -11,7 +11,10 @@
     "build": "tsc -b && vite build",
     "start": "tsx server/index.ts",
     "typecheck": "tsc -b",
-    "test": "tsx --test tests/webintent.test.ts"
+    "test": "tsx --test tests/webintent.test.ts",
+    "demo:record": "node demo/record-demo.mjs",
+    "demo:render": "node demo/render-video.mjs",
+    "demo": "npm run demo:record && npm run demo:render"
   },
   "dependencies": {
     "express": "^4.21.2",
@@ -30,6 +33,7 @@
     "@types/react-dom": "^19.0.14",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
+    "playwright": "^1.65.2",
     "tailwindcss": "^4.0.9",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",
